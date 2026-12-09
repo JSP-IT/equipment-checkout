@@ -1,0 +1,121 @@
+// Captures the README screenshots from two running instances with demo data, one English and one Finnish, and
+// checks the colour contrast of the main pages in the light and dark themes with axe-core (WCAG 2 AA):
+//   docker build -t equipment-checkout:local .
+//   docker run -d --name eqc-en -p 127.0.0.1:3314:8080 -e ADMIN_EMAIL=admin@example.com \
+//     -e ADMIN_PASSWORD=admin-demo-2026 -e ADMIN_NAME="Alex Admin" -e DEMO_DATA=true equipment-checkout:local
+//   docker run -d --name eqc-fi -p 127.0.0.1:3315:8080 -e ADMIN_EMAIL=admin@example.com \
+//     -e ADMIN_PASSWORD=admin-demo-2026 -e ADMIN_NAME="Aino Pääkäyttäjä" -e DEMO_DATA=true -e DEFAULT_LANGUAGE=fi \
+//     equipment-checkout:local
+//   npm install --no-save playwright-core axe-core
+//   node scripts/screenshots.mjs
+// --playwright-dir and --axe-dir may name other folders that have node_modules/playwright-core and
+// node_modules/axe-core. Uses the locally installed Microsoft Edge (set BROWSER_CHANNEL=chrome for Google Chrome).
+import { createRequire } from 'node:module';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Options: --playwright-dir DIR, --axe-dir DIR, --en URL, --fi URL; or the environment variables PLAYWRIGHT_DIR,
+// AXE_DIR, EN_URL and FI_URL.
+const args = process.argv.slice(2);
+const option = (name, env) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : process.env[env];
+};
+const here = fileURLToPath(new URL('.', import.meta.url));
+const requireFrom = (dir) => createRequire(join(dir ?? here, 'noop.js'));
+const { chromium } = requireFrom(option('playwright-dir', 'PLAYWRIGHT_DIR'))('playwright-core');
+const axePath = requireFrom(option('axe-dir', 'AXE_DIR')).resolve('axe-core/axe.min.js');
+
+const en = option('en', 'EN_URL') ?? 'http://127.0.0.1:3314';
+const fi = option('fi', 'FI_URL') ?? 'http://127.0.0.1:3315';
+const out = fileURLToPath(new URL('../docs/screenshots/', import.meta.url));
+await mkdir(out, { recursive: true });
+
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
+const problems = [];
+
+async function session(base, label, viewport = { width: 1280, height: 860 }, scheme = 'light', options = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: scheme, ...options });
+  const page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${label}] console: ${m.text()}`); });
+  page.on('pageerror', (e) => problems.push(`[${label}] page error: ${e.message}`));
+  await page.goto(`${base}/login`);
+  await page.fill('input[name=email]', 'admin@example.com');
+  await page.fill('input[name=password]', 'admin-demo-2026');
+  await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('form[action="/login"] button[type=submit]')]);
+  return { page, base, label };
+}
+
+async function shot({ page, base }, path, name, options = {}) {
+  await page.goto(`${base}${path}`);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: out + name, fullPage: options.fullPage ?? false });
+  console.log('saved', name);
+}
+
+// first returns the address of the first record (prefix and a UUID) that a list page links to.
+async function first({ page, base }, path, prefix) {
+  await page.goto(`${base}${path}`);
+  const hrefs = await page.locator('main a').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+  const href = hrefs.find((h) => h && h.startsWith(prefix) && /^[0-9a-f-]{36}$/.test(h.slice(prefix.length)));
+  if (!href) throw new Error(`no ${prefix} link on ${path}`);
+  return href;
+}
+
+// records finds the pages of a few demo records; each instance has its own IDs.
+async function records(s) {
+  return {
+    camera: await first(s, '/equipment?q=DEMO-AV-02', '/equipment/'),
+    projector: await first(s, '/equipment?q=DEMO-AV-01', '/equipment/'),
+    overdue: await first(s, '/loans?state=overdue&q=DEMO-TL-01', '/loans/'),
+  };
+}
+
+const e = await session(en, 'en');
+const { camera, projector, overdue } = await records(e);
+await shot(e, '/', 'dashboard.png', { fullPage: true });
+await shot(e, '/equipment', 'equipment.png', { fullPage: true });
+await shot(e, projector, 'equipment-item.png', { fullPage: true });
+await shot(e, '/loans', 'loans.png', { fullPage: true });
+await shot(e, overdue, 'loan.png', { fullPage: true });
+await shot(e, '/labels?q=DEMO-AV', 'labels.png');
+await shot(e, '/settings', 'settings.png', { fullPage: true });
+
+const f = await session(fi, 'fi');
+await shot(f, '/', 'dashboard-fi.png', { fullPage: true });
+await shot(f, '/loans?state=overdue', 'loans-fi.png');
+
+const dark = await session(en, 'en-dark', { width: 1280, height: 860 }, 'dark');
+await shot(dark, '/', 'dashboard-dark.png');
+await shot(dark, camera, 'equipment-item-dark.png');
+
+const phone = await session(en, 'phone', { width: 390, height: 844 });
+await shot(phone, '/loans?state=overdue', 'mobile.png');
+
+// Colour contrast in both themes. axe-core is injected, so these sessions bypass the Content Security Policy.
+for (const scheme of ['light', 'dark']) {
+  for (const [base, lang] of [[en, 'en'], [fi, 'fi']]) {
+    const s = await session(base, `axe-${lang}-${scheme}`, { width: 1280, height: 860 }, scheme, { bypassCSP: true });
+    const r = await records(s);
+    const pages = ['/', '/equipment', r.projector, r.camera, '/loans', r.overdue, '/borrowers', '/categories', '/settings',
+      '/settings/webhooks', '/settings/api-tokens', '/audit', '/import', '/labels?q=DEMO', '/account', '/users'];
+    for (const path of pages) {
+      await s.page.goto(`${base}${path}`);
+      await s.page.addScriptTag({ path: axePath });
+      const res = await s.page.evaluate(() => window.axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] } }));
+      for (const v of res.violations) {
+        for (const n of v.nodes) problems.push(`[contrast ${lang} ${scheme}] ${path}: ${n.target.join(' ')}: ${n.failureSummary.replace(/\s+/g, ' ')}`);
+      }
+    }
+    await s.page.context().close();
+    console.log(`contrast checked: ${lang} ${scheme}, ${pages.length} pages`);
+  }
+}
+
+await browser.close();
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+console.log('no problems found');

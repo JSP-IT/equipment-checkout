@@ -1,0 +1,41 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+<div>
+<h1>{{.L.T "nav.equipment"}}</h1>
+<p class="muted"><a href="/categories">{{.L.T "nav.categories"}}</a></p>
+</div>
+<div class="actions">
+{{if .CanManageEquipment}}<a href="/equipment/new" role="button">{{.L.T "equipment.new"}}</a>{{end}}
+<a href="/labels{{with $d.Query}}?{{.}}{{end}}" role="button" class="secondary outline">{{.L.T "labels.print"}}</a>
+<a href="/export/equipment.csv{{with $d.Query}}?{{.}}{{end}}" role="button" class="secondary outline" download>{{.L.T "export.csv"}}</a>
+</div>
+</div>
+<form method="get" action="/equipment" class="filters" role="search" hx-get="/equipment" hx-target="#results" hx-trigger="input changed delay:300ms from:input[type=search], change from:select" hx-push-url="true">
+<input type="search" name="q" value="{{$d.Filter.Q}}" placeholder="{{.L.T "equipment.search"}}" aria-label="{{.L.T "equipment.search"}}" maxlength="200">
+<select name="category" aria-label="{{.L.T "field.category"}}">
+<option value="">{{.L.T "filter.all_categories"}}</option>
+{{range $d.Categories}}<option value="{{.ID}}"{{if eq .ID $d.Filter.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+<select name="availability" aria-label="{{.L.T "field.availability"}}">
+<option value="">{{.L.T "filter.in_use"}}</option>
+{{range availabilities}}<option value="{{str .}}"{{if eq . $d.Filter.Availability}} selected{{end}}>{{$.L.Availability .}}</option>{{end}}
+</select>
+<select name="condition" aria-label="{{.L.T "field.condition"}}">
+<option value="">{{.L.T "filter.any_condition"}}</option>
+{{range conditions}}<option value="{{str .}}"{{if eq . $d.Filter.Condition}} selected{{end}}>{{$.L.Condition .}}</option>{{end}}
+</select>
+<button type="submit" class="secondary">{{.L.T "filter.apply"}}</button>
+</form>
+{{block "results" .}}
+<div id="results">
+{{$d := .Data}}
+<p class="list-meta"><span>{{.L.N "equipment.count" (len $d.Items)}}</span></p>
+{{if $d.Items}}
+{{template "equipment-table" (equipment . $d.Items)}}
+{{else}}
+<p class="empty-line">{{.L.T "equipment.none"}}</p>
+{{end}}
+</div>
+{{end}}
+{{end}}

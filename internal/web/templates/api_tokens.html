@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li>{{.L.T "tokens.title"}}</li></ul></nav>
+<h1>{{.L.T "tokens.title"}}</h1>
+<p class="muted">{{.L.T "tokens.intro"}} <a href="/api/v1/openapi.json">{{.L.T "tokens.openapi"}}</a></p>
+{{if $d.Token}}
+<section class="panel" aria-labelledby="token-title">
+<h2 id="token-title">{{.L.T "tokens.new_title"}}</h2>
+<p>{{.L.T "tokens.once"}}</p>
+<code class="secret" id="token">{{$d.Token}}</code>
+<p><button type="button" class="secondary" data-copy="token" data-copied="{{.L.T "common.copied"}}">{{.L.T "common.copy"}}</button></p>
+<p class="muted"><small>{{.L.T "tokens.example"}}</small></p>
+<pre><code>curl -H "Authorization: Bearer $TOKEN" {{$d.BaseURL}}/api/v1/equipment?availability=available</code></pre>
+</section>
+{{end}}
+{{if $d.Tokens}}
+<div class="overflow-auto">
+<table class="striped">
+<thead><tr><th scope="col">{{.L.T "field.name"}}</th><th scope="col">{{.L.T "tokens.access"}}</th><th scope="col">{{.L.T "tokens.created"}}</th><th scope="col">{{.L.T "tokens.last_used"}}</th><th scope="col"><span class="visually-hidden">{{.L.T "common.actions"}}</span></th></tr></thead>
+<tbody>
+{{range $d.Tokens}}
+<tr{{if .Revoked}} class="inactive"{{end}}>
+<td>{{.Name}}{{if .Revoked}} <span class="tag">{{$.L.T "tokens.revoked"}}</span>{{end}}</td>
+<td>{{$.L.T (printf "tokens.access.%s" .Access)}}</td>
+<td>{{$.L.DateTime .CreatedAt $.Loc}}{{with .CreatedBy}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td>{{if .LastUsedAt.IsZero}}<span class="muted">{{$.L.T "user.never"}}</span>{{else}}{{$.L.DateTime .LastUsedAt $.Loc}}{{end}}</td>
+<td>{{if not .Revoked}}<form method="post" action="/settings/api-tokens/{{.ID}}/revoke" class="inline" data-confirm="{{$.L.T "tokens.revoke_confirm"}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="link">{{$.L.T "tokens.revoke"}}</button></form>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "tokens.none"}}</p>
+{{end}}
+<h2>{{.L.T "tokens.add"}}</h2>
+<form method="post" action="/settings/api-tokens" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "field.name"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="name" value="{{$d.Name}}" maxlength="100" required placeholder="{{.L.T "tokens.name_placeholder"}}"{{if err $d.Errors "name"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $d.Errors "name"))}}
+</label>
+<fieldset>
+<legend>{{.L.T "tokens.access"}}</legend>
+<label class="check"><input type="radio" name="access" value="read"{{if ne $d.Access "write"}} checked{{end}}> {{.L.T "tokens.access.read"}}</label>
+<label class="check"><input type="radio" name="access" value="write"{{if eq $d.Access "write"}} checked{{end}}> {{.L.T "tokens.access.write"}}</label>
+<small class="block">{{.L.T "tokens.access_help"}}</small>
+</fieldset>
+<button type="submit">{{.L.T "tokens.add"}}</button>
+</form>
+{{end}}

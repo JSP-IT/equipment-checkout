@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/equipment-checkout/blob/main/docs/events/equipment.deleted.v1.schema.json",
+  "title": "fi.jsp-it.equipment-checkout.equipment.deleted.v1",
+  "description": "An item without loans was deleted. A CloudEvents 1.0 event in the structured JSON format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time",
+    "subject",
+    "datacontenttype",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The event ID: the same for every endpoint that gets the event."
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^urn:jsp-it:equipment-checkout:[0-9a-f-]{36}$",
+      "description": "urn:jsp-it:equipment-checkout:<installation id>"
+    },
+    "type": {
+      "const": "fi.jsp-it.equipment-checkout.equipment.deleted.v1"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When it happened, in UTC."
+    },
+    "subject": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The equipment ID."
+    },
+    "datacontenttype": {
+      "const": "application/json"
+    },
+    "data": {
+      "$ref": "#/$defs/equipmentDeleted"
+    }
+  },
+  "$defs": {
+    "equipmentDeleted": {
+      "type": "object",
+      "description": "The deleted item's ID and asset tag.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "assetTag"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "assetTag": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{{define "badge"}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}
+
+{{define "field-error"}}{{if .}}<small class="field-error">{{.}}</small>{{end}}{{end}}
+
+{{define "demo-tag"}}<span class="tag" title="{{.T "demo.help"}}">{{.T "demo.tag"}}</span>{{end}}
+
+{{define "equipment-table"}}
+{{$p := .P}}
+{{if .Items}}
+<div class="overflow-auto">
+<table class="records striped">
+<thead>
+<tr>
+<th scope="col">{{$p.L.T "field.asset_tag"}}</th>
+<th scope="col">{{$p.L.T "field.name"}}</th>
+<th scope="col">{{$p.L.T "field.category"}}</th>
+<th scope="col">{{$p.L.T "field.location"}}</th>
+<th scope="col">{{$p.L.T "field.condition"}}</th>
+<th scope="col">{{$p.L.T "field.availability"}}</th>
+</tr>
+</thead>
+<tbody>
+{{range .Items}}
+<tr>
+<td data-label="{{$p.L.T "field.asset_tag"}}"><a href="/equipment/{{.ID}}"><strong>{{.AssetTag}}</strong></a>{{if .Demo}} {{template "demo-tag" $p.L}}{{end}}</td>
+<td data-label="{{$p.L.T "field.name"}}"><a href="/equipment/{{.ID}}">{{.Name}}</a>{{with .SerialNumber}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td data-label="{{$p.L.T "field.category"}}">{{with .CategoryName}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
+<td data-label="{{$p.L.T "field.location"}}">{{with .Location}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
+<td data-label="{{$p.L.T "field.condition"}}">{{template "badge" (conditionBadge $p.L .Condition)}}</td>
+<td data-label="{{$p.L.T "field.availability"}}">{{template "badge" (availabilityBadge $p.L .Availability)}}{{with .Loan}}<br><small class="muted">{{$p.L.DueText .DueDate false $p.Today}}</small>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+{{end}}
+
+{{define "loan-table"}}
+{{$p := .P}}
+{{$show := .Show}}
+{{if .Loans}}
+<div class="overflow-auto">
+<table class="records striped">
+<thead>
+<tr>
+{{if ne $show "borrower"}}<th scope="col">{{$p.L.T "field.equipment"}}</th>{{end}}
+{{if ne $show "equipment"}}<th scope="col">{{$p.L.T "field.borrower"}}</th>{{end}}
+<th scope="col">{{$p.L.T "field.checked_out"}}</th>
+<th scope="col">{{$p.L.T "field.due_date"}}</th>
+<th scope="col">{{$p.L.T "field.state"}}</th>
+</tr>
+</thead>
+<tbody>
+{{range .Loans}}
+{{$st := .State $p.Today}}
+<tr>
+{{if ne $show "borrower"}}<td data-label="{{$p.L.T "field.equipment"}}"><a href="/loans/{{.ID}}"><strong>{{.AssetTag}}</strong> {{.EquipmentName}}</a>{{if .Demo}} {{template "demo-tag" $p.L}}{{end}}</td>{{end}}
+{{if ne $show "equipment"}}<td data-label="{{$p.L.T "field.borrower"}}"><a href="/borrowers/{{.BorrowerID}}">{{.BorrowerName}}</a>{{with .BorrowerReference}} <small class="muted">{{.}}</small>{{end}}</td>{{end}}
+<td data-label="{{$p.L.T "field.checked_out"}}">{{$p.L.DateTime .CheckedOutAt $p.Loc}}{{with .CheckedOutBy}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td data-label="{{$p.L.T "field.due_date"}}">{{$p.L.Date .DueDate}}{{if .Returned}}<br><small class="muted">{{$p.L.T "loan.returned_on" ($p.L.DateTime .ReturnedAt $p.Loc)}}</small>{{else}}<br><small class="muted">{{$p.L.DueText .DueDate false $p.Today}}</small>{{end}}</td>
+<td data-label="{{$p.L.T "field.state"}}">{{template "badge" (stateBadge $p.L $st)}}{{if eq $show "borrower"}} <a href="/loans/{{.ID}}">{{$p.L.T "loan.open_link"}}</a>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+{{end}}
+
+{{define "audit-list"}}
+{{$p := .P}}
+{{if .Events}}
+<ol class="timeline">
+{{range .Events}}
+<li><small class="muted">{{$p.L.DateTime .At $p.Loc}}</small> · {{.Actor}} · {{$p.L.T (printf "audit.%s" .Action)}}{{with .Details}} <small class="muted">({{.}})</small>{{end}}</li>
+{{end}}
+</ol>
+{{end}}
+{{end}}
+
+{{define "return-form"}}
+{{$p := .P}}
+{{$f := .Form}}
+<form method="post" action="/loans/{{.LoanID}}/return" novalidate>
+<input type="hidden" name="csrf" value="{{$p.CSRF}}">
+<input type="hidden" name="back" value="{{.Back}}">
+<label>{{$p.L.T "loan.return_condition"}}
+<select name="condition"{{if err $f.Errors "condition"}} aria-invalid="true"{{end}}>
+{{range conditions}}<option value="{{str .}}"{{if eq (str .) $f.Condition}} selected{{end}}>{{$p.L.Condition .}}</option>{{end}}
+</select>
+{{template "field-error" ($p.L.T (err $f.Errors "condition"))}}
+</label>
+<label>{{$p.L.T "field.return_note"}}
+<input type="text" name="note" value="{{$f.Note}}" maxlength="200"{{if err $f.Errors "return_note"}} aria-invalid="true"{{end}}>
+{{template "field-error" ($p.L.T (err $f.Errors "return_note"))}}
+</label>
+<button type="submit">{{$p.L.T "loan.return"}}</button>
+</form>
+{{end}}
+
+{{define "webhook-fields"}}
+{{$p := .P}}
+{{$f := .Form}}
+<label>{{$p.L.T "webhooks.url"}} <span class="req" aria-hidden="true">*</span>
+<input type="url" name="url" value="{{$f.URL}}" maxlength="500" required placeholder="https://"{{if err $f.Errors "url"}} aria-invalid="true"{{end}}>
+<small>{{$p.L.T "webhooks.url_help"}}</small>
+{{template "field-error" ($p.L.T (err $f.Errors "url"))}}
+</label>
+<label>{{$p.L.T "field.description"}}
+<input type="text" name="description" value="{{$f.Description}}" maxlength="200"{{if err $f.Errors "description"}} aria-invalid="true"{{end}}>
+{{template "field-error" ($p.L.T (err $f.Errors "description"))}}
+</label>
+<fieldset>
+<legend>{{$p.L.T "webhooks.events"}}</legend>
+{{range .Types}}<label class="check"><input type="checkbox" name="events" value="{{.}}"{{if has $f.Events .}} checked{{end}}> <code>{{.}}</code></label>{{end}}
+<small class="block">{{$p.L.T "webhooks.events_help"}}</small>
+</fieldset>
+{{end}}

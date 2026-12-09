@@ -1,0 +1,24 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+<h1>{{.L.T "nav.users"}}</h1>
+{{if .Auth.LocalLogin}}<a href="/users/new" role="button">{{.L.T "user.new"}}</a>{{else}}<p class="muted">{{.L.T "user.sso_managed"}}</p>{{end}}
+</div>
+<p class="muted">{{.L.T "user.roles_help"}}</p>
+<div class="overflow-auto">
+<table class="striped">
+<thead><tr><th scope="col">{{.L.T "field.name"}}</th><th scope="col">{{.L.T "field.email"}}</th><th scope="col">{{.L.T "field.role"}}</th><th scope="col">{{.L.T "user.last_login"}}</th><th scope="col"><span class="visually-hidden">{{.L.T "common.actions"}}</span></th></tr></thead>
+<tbody>
+{{range $d.Users}}
+<tr{{if not .Active}} class="inactive"{{end}}>
+<td>{{.Name}}{{if not .Active}} <span class="tag">{{$.L.T "user.inactive"}}</span>{{end}}</td>
+<td>{{.Email}}</td>
+<td>{{$.L.Role (printf "%s" .Role)}}</td>
+<td>{{if .LastLoginAt.IsZero}}<span class="muted">{{$.L.T "user.never"}}</span>{{else}}{{$.L.DateTime .LastLoginAt $d.Loc}}{{end}}</td>
+<td><a href="/users/{{.ID}}/edit">{{$.L.T "common.edit"}}</a></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}

@@ -1,0 +1,54 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{.L.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"selfRequestsOnly":true}'>
+{{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
+<title>{{if .Title}}{{.Title}} · {{end}}{{.L.T "app.name"}}</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/vendor/pico-2.1.1.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{.L.T "nav.skip"}}</a>
+{{if not .Bare}}
+<header class="site">
+<nav class="container">
+<ul>
+{{with .Auth.SuiteURL}}<li><a href="{{.}}/" class="suite-link">{{$.L.T "sso.suite_link"}}</a></li>{{end}}
+<li><a href="/" class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"><span><strong>{{.L.T "app.name"}}</strong>{{with .OrgName}}<small>{{.}}</small>{{end}}</span></a></li>
+</ul>
+{{if .SignedIn}}
+<ul class="menu">
+<li><a href="/"{{if eq .Nav "dashboard"}} aria-current="page"{{end}}>{{.L.T "nav.dashboard"}}</a></li>
+<li><a href="/equipment"{{if eq .Nav "equipment"}} aria-current="page"{{end}}>{{.L.T "nav.equipment"}}</a></li>
+<li><a href="/loans"{{if eq .Nav "loans"}} aria-current="page"{{end}}>{{.L.T "nav.loans"}}</a></li>
+<li><a href="/borrowers"{{if eq .Nav "borrowers"}} aria-current="page"{{end}}>{{.L.T "nav.borrowers"}}</a></li>
+{{if .CanManageUsers}}
+<li><a href="/users"{{if eq .Nav "users"}} aria-current="page"{{end}}>{{.L.T "nav.users"}}</a></li>
+<li><a href="/settings"{{if or (eq .Nav "settings") (eq .Nav "import")}} aria-current="page"{{end}}>{{.L.T "nav.settings"}}</a></li>
+{{end}}
+<li><a href="/account"{{if eq .Nav "account"}} aria-current="page"{{end}} title="{{.User.Email}}">{{.User.Name}}</a></li>
+<li><form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="link">{{.L.T "nav.signout"}}</button></form></li>
+</ul>
+{{end}}
+</nav>
+</header>
+{{end}}
+<main class="container" id="main">
+{{with .Notice}}<p class="flash flash-ok" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="flash flash-error" role="alert">{{.}}</p>{{end}}
+{{template "content" .}}
+</main>
+{{if not .Bare}}
+<footer class="container site-footer">
+<small>{{.L.T "app.name"}} {{.Version}} · {{.L.T "footer.note"}}</small>
+</footer>
+{{end}}
+</body>
+</html>
+{{end}}

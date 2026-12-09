@@ -1,0 +1,949 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Equipment Checkout API",
+    "version": "1.0.0",
+    "summary": "Equipment, availability and loans of an equipment lending register.",
+    "description": "The versioned API of Equipment Checkout, for other systems such as an inventory or a resource booking app. Records have stable UUIDs. Lists are paged in ID order: pass the nextAfter of a page as after to get the next one. Errors are RFC 9457 problem details with a machine-readable code. Writes accept an Idempotency-Key header. See docs/api.md for a guide.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "equipment",
+      "description": "The equipment register."
+    },
+    {
+      "name": "loans",
+      "description": "Checkouts, returns and due dates."
+    },
+    {
+      "name": "borrowers",
+      "description": "People and groups who borrow. Needs lend access."
+    },
+    {
+      "name": "meta",
+      "description": "This document."
+    }
+  ],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "tags": ["meta"],
+        "operationId": "getOpenAPI",
+        "summary": "This document",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/equipment": {
+      "get": {
+        "tags": ["equipment"],
+        "operationId": "listEquipment",
+        "summary": "List equipment",
+        "description": "All items, retired ones included, in ID order. Needs read access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/After" },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to find in the asset tag, name, serial number, location or description.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/Availability" }
+          },
+          {
+            "name": "externalRef",
+            "in": "query",
+            "description": "Exact match of the item's external reference, such as an inventory system's ID.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "description": "Only items changed at or after this time (RFC 3339).",
+            "schema": { "type": "string", "format": "date-time" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of items.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/EquipmentPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["equipment"],
+        "operationId": "createEquipment",
+        "summary": "Add an item",
+        "description": "Needs manage access (a write token or an administrator). Condition defaults to good and status to active.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/EquipmentInput" },
+                  { "required": ["assetTag", "name"] }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new item.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Equipment" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    },
+    "/equipment/{id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" }
+      ],
+      "get": {
+        "tags": ["equipment"],
+        "operationId": "getEquipment",
+        "summary": "Get an item",
+        "responses": {
+          "200": {
+            "description": "The item.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Equipment" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["equipment"],
+        "operationId": "updateEquipment",
+        "summary": "Change an item",
+        "description": "Fields left out keep their values. Give the version you read, in If-Match or in the body, to refuse the change when someone else has changed the item since (412). Needs manage access.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The item's version, such as \"3\".",
+            "schema": { "type": "string" }
+          },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/EquipmentInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed item.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Equipment" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "412": {
+            "description": "The item was changed after the version given (code version_mismatch).",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      },
+      "delete": {
+        "tags": ["equipment"],
+        "operationId": "deleteEquipment",
+        "summary": "Delete an item",
+        "description": "Only an item that has never been lent can be deleted (409 has_loans otherwise): retire it instead. Needs manage access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "responses": {
+          "204": { "description": "Deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/availability": {
+      "get": {
+        "tags": ["equipment"],
+        "operationId": "getAvailability",
+        "summary": "Availability counts",
+        "description": "How many items are available, out, in maintenance and retired, and how many loans are overdue or due today.",
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AvailabilityCounts" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": ["equipment"],
+        "operationId": "listCategories",
+        "summary": "List categories",
+        "responses": {
+          "200": {
+            "description": "All categories, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Category" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/borrowers": {
+      "get": {
+        "tags": ["borrowers"],
+        "operationId": "listBorrowers",
+        "summary": "List borrowers",
+        "description": "Active borrowers in ID order; the API never shows email addresses or notes. Needs lend access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/After" },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to find in the name, reference or group.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of borrowers.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BorrowerPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["borrowers"],
+        "operationId": "createBorrower",
+        "summary": "Add a borrower",
+        "description": "Needs lend access. The email address is used only for due-date reminders.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BorrowerInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new borrower.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Borrower" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    },
+    "/borrowers/{id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" }
+      ],
+      "get": {
+        "tags": ["borrowers"],
+        "operationId": "getBorrower",
+        "summary": "Get a borrower",
+        "responses": {
+          "200": {
+            "description": "The borrower.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Borrower" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/loans": {
+      "get": {
+        "tags": ["loans"],
+        "operationId": "listLoans",
+        "summary": "List loans",
+        "description": "Open and returned loans in ID order. Needs read access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/After" },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/LoanState" }
+          },
+          {
+            "name": "equipmentId",
+            "in": "query",
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "borrowerId",
+            "in": "query",
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "externalRef",
+            "in": "query",
+            "description": "Exact match of the loan's external reference, such as a booking's ID.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of loans.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LoanPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["loans"],
+        "operationId": "checkOut",
+        "summary": "Check out an item",
+        "description": "Lends an item that is available. The borrower is given by borrowerId, or as a borrower object: a borrower with the same reference is used, otherwise one is added. Without dueDate the loan period of the item's category, or the default, applies. Two checkouts of one item at the same moment cannot both succeed: one gets 409 not_available. Needs lend access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CheckoutInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new loan.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Loan" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    },
+    "/loans/{id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" }
+      ],
+      "get": {
+        "tags": ["loans"],
+        "operationId": "getLoan",
+        "summary": "Get a loan",
+        "responses": {
+          "200": {
+            "description": "The loan.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Loan" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/loans/{id}/return": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" }
+      ],
+      "post": {
+        "tags": ["loans"],
+        "operationId": "returnLoan",
+        "summary": "Return an item",
+        "description": "Records the return. The body is optional; a condition also becomes the item's condition. A loan returned already gets 409 already_returned. Needs lend access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReturnInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The returned loan.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Loan" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    },
+    "/loans/{id}/extend": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" }
+      ],
+      "post": {
+        "tags": ["loans"],
+        "operationId": "extendLoan",
+        "summary": "Change the due date",
+        "description": "Sets a new due date, today or later and at most a year away. Needs lend access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ExtendInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The loan with its new due date.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Loan" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "equipmentEvent": {
+      "post": {
+        "summary": "Equipment created, updated or deleted",
+        "description": "A CloudEvents 1.0 event (structured JSON) of type fi.jsp-it.equipment-checkout.equipment.created.v1, .updated.v1 or .deleted.v1, sent with the Standard Webhooks headers and signature. See docs/api.md and docs/events.",
+        "requestBody": {
+          "content": {
+            "application/cloudevents+json": {
+              "schema": { "$ref": "#/components/schemas/EquipmentEvent" }
+            }
+          }
+        },
+        "responses": {
+          "2XX": { "description": "Received. Any other answer is retried with backoff for about a day; 410 Gone disables the endpoint." }
+        }
+      }
+    },
+    "loanEvent": {
+      "post": {
+        "summary": "Loan checked out, returned, extended or overdue",
+        "description": "A CloudEvents 1.0 event of type fi.jsp-it.equipment-checkout.loan.checked_out.v1, .returned.v1, .extended.v1 or .overdue.v1. See docs/events.",
+        "requestBody": {
+          "content": {
+            "application/cloudevents+json": {
+              "schema": { "$ref": "#/components/schemas/LoanEvent" }
+            }
+          }
+        },
+        "responses": {
+          "2XX": { "description": "Received." }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API token made by an administrator under Settings, API tokens (eqc_…): a read token reads equipment and loans; a write token may also lend and change the register. With single sign-on on, a person's access token works too: the user role lends, the admin role also changes the register."
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+      },
+      "After": {
+        "name": "after",
+        "in": "query",
+        "description": "The nextAfter of the previous page.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "A unique key of up to 200 characters. A retry with the same key and body gets the first answer again (with Idempotent-Replayed: true) for 24 hours; the same key with another request is refused with 422 idempotency_key_reused.",
+        "schema": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is malformed: invalid_json, invalid_parameter or invalid_idempotency_key.",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "No token, or not a valid one (unauthorized).",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The token does not allow this (forbidden).",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such record (not_found).",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The state does not allow this: not_available, not_lendable, already_returned, has_loans, asset_tag_taken or reference_taken.",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "Fields are not valid (validation_failed, with errors by field), the borrower is inactive (borrower_inactive), or an Idempotency-Key was reused (idempotency_key_reused).",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details.",
+        "required": ["type", "title", "status", "code"],
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "code": { "type": "string", "description": "A stable, machine-readable error code." },
+          "errors": {
+            "type": "object",
+            "description": "Messages by field, for validation_failed.",
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      },
+      "Availability": {
+        "type": "string",
+        "enum": ["available", "on_loan", "maintenance", "retired"]
+      },
+      "Condition": {
+        "type": "string",
+        "enum": ["new", "good", "fair", "poor", "damaged"]
+      },
+      "ItemStatus": {
+        "type": "string",
+        "enum": ["active", "maintenance", "retired"]
+      },
+      "LoanState": {
+        "type": "string",
+        "enum": ["open", "due_soon", "due_today", "overdue", "returned"]
+      },
+      "CategoryRef": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": ["id", "name", "description", "loanDays"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "loanDays": {
+            "type": ["integer", "null"],
+            "description": "The category's loan period in days; null for the register's default."
+          }
+        }
+      },
+      "Equipment": {
+        "type": "object",
+        "required": ["id", "assetTag", "name", "category", "description", "serialNumber", "location", "condition", "status",
+          "availability", "externalRef", "currentLoanId", "dueDate", "version", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "assetTag": { "type": "string", "description": "The label on the item, unique without regard to case." },
+          "name": { "type": "string" },
+          "category": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/CategoryRef" },
+              { "type": "null" }
+            ]
+          },
+          "description": { "type": "string" },
+          "serialNumber": { "type": "string" },
+          "location": { "type": "string" },
+          "condition": { "$ref": "#/components/schemas/Condition" },
+          "status": { "$ref": "#/components/schemas/ItemStatus" },
+          "availability": { "$ref": "#/components/schemas/Availability" },
+          "externalRef": { "type": "string", "description": "A reference of another system, such as an inventory ID." },
+          "currentLoanId": { "type": ["string", "null"], "format": "uuid" },
+          "dueDate": { "type": ["string", "null"], "format": "date", "description": "The open loan's due date." },
+          "version": { "type": "integer", "description": "Grows by one with every change; see If-Match." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "EquipmentInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "assetTag": { "type": "string", "maxLength": 40, "description": "Letters, digits, spaces and - _ . / #." },
+          "name": { "type": "string", "maxLength": 200 },
+          "categoryId": { "type": "string", "description": "A category's ID, or an empty string for none." },
+          "description": { "type": "string" },
+          "serialNumber": { "type": "string", "maxLength": 200 },
+          "location": { "type": "string", "maxLength": 200 },
+          "condition": { "$ref": "#/components/schemas/Condition" },
+          "status": { "$ref": "#/components/schemas/ItemStatus" },
+          "notes": { "type": "string", "description": "Internal notes: stored, but not shown by the API." },
+          "externalRef": { "type": "string", "maxLength": 200 },
+          "version": { "type": "integer", "minimum": 1, "description": "PATCH only: the version read, as with If-Match." }
+        }
+      },
+      "EquipmentPage": {
+        "type": "object",
+        "required": ["items", "nextAfter"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Equipment" }
+          },
+          "nextAfter": { "type": ["string", "null"], "description": "Pass as after for the next page; null on the last page." }
+        }
+      },
+      "AvailabilityCounts": {
+        "type": "object",
+        "required": ["available", "onLoan", "maintenance", "retired", "overdue", "dueToday"],
+        "properties": {
+          "available": { "type": "integer" },
+          "onLoan": { "type": "integer" },
+          "maintenance": { "type": "integer" },
+          "retired": { "type": "integer" },
+          "overdue": { "type": "integer", "description": "Open loans past their due date." },
+          "dueToday": { "type": "integer" }
+        }
+      },
+      "Borrower": {
+        "type": "object",
+        "required": ["id", "name", "reference", "group", "active", "openLoans"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "reference": { "type": "string", "description": "A member, student or employee number; unique when given." },
+          "group": { "type": "string" },
+          "active": { "type": "boolean" },
+          "openLoans": { "type": "integer" }
+        }
+      },
+      "BorrowerInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 200 },
+          "reference": { "type": "string" },
+          "group": { "type": "string" },
+          "email": { "type": "string", "format": "email", "description": "For reminders only; never shown by the API." }
+        }
+      },
+      "BorrowerPage": {
+        "type": "object",
+        "required": ["items", "nextAfter"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Borrower" }
+          },
+          "nextAfter": { "type": ["string", "null"] }
+        }
+      },
+      "Loan": {
+        "type": "object",
+        "required": ["id", "equipment", "borrower", "checkedOutAt", "dueDate", "returnedAt", "state", "daysOverdue", "returnCondition", "externalRef"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "equipment": {
+            "type": "object",
+            "required": ["id", "assetTag", "name"],
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "assetTag": { "type": "string" },
+              "name": { "type": "string" }
+            }
+          },
+          "borrower": {
+            "type": "object",
+            "description": "Only the ID: read the borrower with lend access.",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "format": "uuid" }
+            }
+          },
+          "checkedOutAt": { "type": "string", "format": "date-time" },
+          "dueDate": { "type": "string", "format": "date" },
+          "returnedAt": { "type": ["string", "null"], "format": "date-time" },
+          "state": { "$ref": "#/components/schemas/LoanState" },
+          "daysOverdue": { "type": "integer" },
+          "returnCondition": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/Condition" },
+              { "type": "null" }
+            ]
+          },
+          "externalRef": { "type": "string" }
+        }
+      },
+      "LoanPage": {
+        "type": "object",
+        "required": ["items", "nextAfter"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Loan" }
+          },
+          "nextAfter": { "type": ["string", "null"] }
+        }
+      },
+      "CheckoutInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["equipmentId"],
+        "properties": {
+          "equipmentId": { "type": "string", "format": "uuid" },
+          "borrowerId": { "type": "string", "format": "uuid", "description": "Either borrowerId or borrower." },
+          "borrower": { "$ref": "#/components/schemas/BorrowerInput" },
+          "dueDate": { "type": "string", "format": "date", "description": "Today or later, at most a year away." },
+          "note": { "type": "string", "maxLength": 200 },
+          "externalRef": { "type": "string", "maxLength": 200, "description": "A reference of another system, such as a booking ID." }
+        }
+      },
+      "ReturnInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "condition": { "$ref": "#/components/schemas/Condition" },
+          "note": { "type": "string", "maxLength": 200 }
+        }
+      },
+      "ExtendInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dueDate"],
+        "properties": {
+          "dueDate": { "type": "string", "format": "date" }
+        }
+      },
+      "CloudEvent": {
+        "type": "object",
+        "required": ["specversion", "id", "source", "type", "time", "subject", "datacontenttype", "data"],
+        "properties": {
+          "specversion": { "const": "1.0" },
+          "id": { "type": "string" },
+          "source": { "type": "string", "description": "urn:jsp-it:equipment-checkout:<installation id>" },
+          "type": { "type": "string" },
+          "time": { "type": "string", "format": "date-time" },
+          "subject": { "type": "string", "description": "The record's ID." },
+          "datacontenttype": { "const": "application/json" }
+        }
+      },
+      "EquipmentEvent": {
+        "allOf": [
+          { "$ref": "#/components/schemas/CloudEvent" },
+          {
+            "properties": {
+              "data": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/Equipment" },
+                  {
+                    "type": "object",
+                    "description": "equipment.deleted: the deleted item's ID and asset tag.",
+                    "required": ["id", "assetTag"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": { "type": "string", "format": "uuid" },
+                      "assetTag": { "type": "string" }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "LoanEvent": {
+        "allOf": [
+          { "$ref": "#/components/schemas/CloudEvent" },
+          {
+            "properties": {
+              "data": { "$ref": "#/components/schemas/Loan" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

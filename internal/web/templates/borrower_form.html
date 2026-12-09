@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$f := .Data}}
+{{$e := $f.Errors}}
+<nav aria-label="breadcrumb"><ul><li><a href="/borrowers">{{.L.T "nav.borrowers"}}</a></li>{{if $f.ID}}<li><a href="/borrowers/{{$f.ID}}">{{$f.Name}}</a></li>{{end}}<li>{{.Title}}</li></ul></nav>
+<h1>{{.Title}}</h1>
+<p class="muted">{{.L.T "borrower.privacy"}}</p>
+<form method="post" action="{{if $f.ID}}/borrowers/{{$f.ID}}{{else}}/borrowers{{end}}" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{with $f.Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
+<label>{{.L.T "field.name"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="name" value="{{$f.Name}}" maxlength="200" required autocomplete="off"{{if err $e "name"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "borrower.name_help"}}</small>
+{{template "field-error" (.L.T (err $e "name"))}}
+</label>
+<div class="grid">
+<label>{{.L.T "field.reference"}}
+<input type="text" name="reference" value="{{$f.Reference}}" maxlength="100" autocomplete="off"{{if err $e "reference"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "borrower.reference_help"}}</small>
+{{template "field-error" (.L.T (err $e "reference"))}}
+</label>
+<label>{{.L.T "field.group"}}
+<input type="text" name="group" value="{{$f.Group}}" maxlength="100" autocomplete="off"{{if err $e "group"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "borrower.group_help"}}</small>
+{{template "field-error" (.L.T (err $e "group"))}}
+</label>
+</div>
+<label>{{.L.T "field.email"}}
+<input type="email" name="email" value="{{$f.Email}}" maxlength="254" autocomplete="off"{{if err $e "email"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "borrower.email_help"}}</small>
+{{template "field-error" (.L.T (err $e "email"))}}
+</label>
+<label>{{.L.T "field.notes"}}
+<textarea name="notes" rows="2" maxlength="500"{{if err $e "notes"}} aria-invalid="true"{{end}}>{{$f.Notes}}</textarea>
+<small>{{.L.T "borrower.notes_help"}}</small>
+{{template "field-error" (.L.T (err $e "notes"))}}
+</label>
+{{if $f.ID}}
+<label class="check"><input type="checkbox" name="active" role="switch"{{if $f.Active}} checked{{end}}> {{.L.T "borrower.active"}}</label>
+<small class="block">{{.L.T "borrower.active_help"}}</small>
+{{else}}
+<input type="hidden" name="active" value="on">
+{{end}}
+<div class="form-actions">
+<button type="submit">{{if $f.Next}}{{.L.T "borrower.save_and_lend"}}{{else}}{{.L.T "common.save"}}{{end}}</button>
+<a href="{{if $f.Next}}/equipment/{{$f.Next}}{{else if $f.ID}}/borrowers/{{$f.ID}}{{else}}/borrowers{{end}}" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>
+</div>
+</form>
+{{end}}

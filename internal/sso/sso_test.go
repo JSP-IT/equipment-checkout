@@ -1,0 +1,77 @@
+package sso
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/JSP-IT/equipment-checkout/internal/sso/ssotest"
+	"github.com/JSP-IT/equipment-checkout/internal/store"
+)
+
+func TestRole(t *testing.T) {
+	cases := []struct {
+		roles []string
+		want  store.Role
+		ok    bool
+	}{
+		{nil, "", false},
+		{[]string{"unknown", "manage-users"}, "", false},
+		{[]string{"user"}, store.RoleUser, true},
+		{[]string{"viewer", "user"}, store.RoleUser, true},
+		{[]string{"Admin", "user"}, store.RoleAdmin, true},
+		{[]string{" USER "}, store.RoleUser, true},
+	}
+	for _, c := range cases {
+		got, ok := Claims{Roles: c.roles}.Role()
+		if got != c.want || ok != c.ok {
+			t.Errorf("Role(%v) = %q, %v; want %q, %v", c.roles, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestVerifyAccessToken(t *testing.T) {
+	p := ssotest.New(t)
+	c := New(Config{Issuer: p.URL + "/", ClientID: "app", ClientSecret: "s"}, nil)
+	ctx := context.Background()
+	claims := ssotest.Person("sub-1", "a@example.com", "app", "viewer", "editor")
+	claims["email_verified"] = "true"
+	claims["name"] = ""
+	claims["preferred_username"] = "alice"
+	got, err := c.VerifyAccessToken(ctx, p.Sign(t, claims))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "sub-1" || got.Email != "a@example.com" || !got.EmailVerified || got.Name != "alice" || len(got.Roles) != 2 {
+		t.Errorf("claims: %+v", got)
+	}
+	noSub := ssotest.Person("", "a@example.com", "app", "viewer")
+	if _, err := c.VerifyAccessToken(ctx, p.Sign(t, noSub)); err == nil {
+		t.Error("a token without a subject was accepted")
+	}
+
+	down := New(Config{Issuer: "http://127.0.0.1:1", ClientID: "app"}, nil)
+	if _, err := down.VerifyAccessToken(ctx, "x"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("unreachable provider: %v", err)
+	}
+	if down.LogoutURL(ctx, "id", "http://app.test/") != "" {
+		t.Error("logout URL without a provider")
+	}
+	if got := c.IssuerOrigin(); got != p.URL {
+		t.Errorf("issuer origin %q", got)
+	}
+}
+
+func TestPendings(t *testing.T) {
+	var p Pendings
+	a, ok := p.Begin("/next")
+	if !ok || a.State == "" || a.Nonce == "" || len(a.Verifier) < 43 {
+		t.Fatalf("begin: %+v", a)
+	}
+	if got, ok := p.Finish(a.State); !ok || got.Next != "/next" {
+		t.Fatalf("finish: %+v %v", got, ok)
+	}
+	if _, ok := p.Finish(a.State); ok {
+		t.Error("a state worked twice")
+	}
+}

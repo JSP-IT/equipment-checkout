@@ -1,0 +1,71 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+<h1>{{.L.T "nav.dashboard"}}</h1>
+{{if .CanManageEquipment}}<a href="/equipment/new" role="button">{{.L.T "equipment.new"}}</a>{{end}}
+</div>
+
+<form action="/find" method="get" class="scan" role="search">
+<label for="find" class="visually-hidden">{{.L.T "dashboard.find"}}</label>
+<input type="search" id="find" name="q" placeholder="{{.L.T "dashboard.find_placeholder"}}" maxlength="200" autocomplete="off" autofocus>
+<button type="submit">{{.L.T "dashboard.find_button"}}</button>
+</form>
+<p class="muted"><small>{{.L.T "dashboard.find_help"}}</small></p>
+
+{{if eq $d.Total 0}}
+<article>
+<h2>{{.L.T "dashboard.empty.title"}}</h2>
+<p>{{.L.T "dashboard.empty.text"}}</p>
+{{if .CanManageEquipment}}<p class="actions"><a href="/equipment/new" role="button">{{.L.T "equipment.new"}}</a> <a href="/import" role="button" class="secondary outline">{{.L.T "import.title"}}</a></p>{{end}}
+</article>
+{{else}}
+<section class="stats" aria-label="{{.L.T "dashboard.summary"}}">
+<a class="stat tone-good" href="/equipment?availability=available"><span class="stat-value">{{index $d.Availability "available"}}</span><span class="stat-label">{{.L.T "availability.available"}}</span></a>
+<a class="stat tone-info" href="/loans?state=open"><span class="stat-value">{{index $d.Loans "open"}}</span><span class="stat-label">{{.L.T "dashboard.on_loan"}}</span></a>
+<a class="stat tone-danger" href="/loans?state=overdue"><span class="stat-value">{{index $d.Loans "overdue"}}</span><span class="stat-label">{{.L.T "state.overdue"}}</span></a>
+<a class="stat tone-warning" href="/loans?state=due_today"><span class="stat-value">{{index $d.Loans "due_today"}}</span><span class="stat-label">{{.L.T "state.due_today"}}</span></a>
+</section>
+<ul class="legend" aria-label="{{.L.T "dashboard.availability"}}">
+{{range availabilities}}<li><a href="/equipment?availability={{str .}}">{{template "badge" (availabilityBadge $.L .)}}</a> {{index $d.Availability (str .)}}</li>{{end}}
+<li class="muted">{{.L.T "dashboard.total" $d.Total}}</li>
+</ul>
+{{end}}
+
+{{if and $d.NoEmail .CanManageUsers}}
+<p class="flash flash-info">{{.L.T "dashboard.no_email"}} <a href="/settings">{{.L.T "nav.settings"}}</a></p>
+{{end}}
+
+{{if $d.Total}}
+<div class="grid-2">
+<section>
+<h2>{{.L.T "dashboard.overdue"}}</h2>
+{{if $d.Overdue}}
+{{template "loan-table" (loans . $d.Overdue "both")}}
+{{if gt (index $d.Loans "overdue") (len $d.Overdue)}}<p><a href="/loans?state=overdue">{{.L.T "dashboard.all_overdue" (index $d.Loans "overdue")}}</a></p>{{end}}
+{{else}}
+<p class="all-clear">{{.L.T "dashboard.none_overdue"}}</p>
+{{end}}
+</section>
+<section>
+<h2>{{.L.T "dashboard.due_soon"}}</h2>
+{{if $d.DueSoon}}
+{{template "loan-table" (loans . $d.DueSoon "both")}}
+{{else}}
+<p class="muted">{{.L.T "dashboard.none_due"}}</p>
+{{end}}
+</section>
+</div>
+{{end}}
+
+{{if $d.Activity}}
+<section>
+<h2>{{.L.T "dashboard.activity"}}</h2>
+<ul class="timeline">
+{{range $d.Activity}}
+{{$l := index $d.Loaned .EntityID}}
+<li><small class="muted">{{$.L.DateTime .At $.Loc}}</small> · {{if eq .Action "loan.checked_out"}}{{$.L.T "dashboard.lent"}}{{else}}{{$.L.T "dashboard.returned"}}{{end}}: {{if $l.ID}}<a href="/loans/{{$l.ID}}">{{$l.AssetTag}} {{$l.EquipmentName}}</a> · {{$l.BorrowerName}}{{end}} <span class="muted">({{.Actor}})</span></li>
+{{end}}
+</ul>
+</section>
+{{end}}
+{{end}}

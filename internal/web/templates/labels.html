@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="label-tools">
+<a href="/equipment{{with $d.Query}}?{{.}}{{end}}" role="button" class="secondary outline">{{.L.T "labels.back"}}</a>
+<button type="button" data-print>{{.L.T "labels.print_now"}}</button>
+<span class="muted">{{.L.N "labels.count" (len $d.Items)}}{{if $d.Capped}} · {{.L.T "labels.capped"}}{{end}}</span>
+</div>
+<h1 class="no-print">{{.L.T "labels.title"}}</h1>
+<p class="muted no-print">{{.L.T "labels.help"}}</p>
+{{if $d.Items}}
+<div class="labels">
+{{range $d.Items}}
+<div class="label">
+<img src="/equipment/{{.ID}}/qr.svg" alt="{{$.L.T "labels.qr_alt" .AssetTag}}" width="104" height="104">
+<div>
+<strong>{{.AssetTag}}</strong>
+<span>{{.Name}}</span>
+{{with $.OrgName}}<small>{{.}}</small>{{end}}
+</div>
+</div>
+{{end}}
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "equipment.none"}}</p>
+{{end}}
+{{end}}

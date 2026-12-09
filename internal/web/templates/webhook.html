@@ -1,0 +1,65 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$e := $d.Endpoint}}
+<nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li><a href="/settings/webhooks">{{.L.T "webhooks.title"}}</a></li><li>{{.L.T "webhooks.endpoint"}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1 class="wrap">{{$e.URL}}</h1>
+<p>{{if $e.Active}}<span class="badge tone-good">{{.L.T "webhooks.on"}}</span>{{else}}<span class="badge tone-neutral">{{.L.T "webhooks.off"}}</span>{{end}}{{with $e.DisabledReason}} <span class="muted">{{.}}</span>{{end}}</p>
+</div>
+<div class="actions">
+<form method="post" action="/settings/webhooks/{{$e.ID}}/test" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary">{{.L.T "webhooks.send_test"}}</button></form>
+<form method="post" action="/settings/webhooks/{{$e.ID}}/secret" class="inline" data-confirm="{{.L.T "webhooks.rotate_confirm"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">{{.L.T "webhooks.rotate"}}</button></form>
+</div>
+</div>
+{{if $d.Secret}}
+<section class="panel" aria-labelledby="secret-title">
+<h2 id="secret-title">{{.L.T "webhooks.secret_title"}}</h2>
+<p>{{.L.T "webhooks.secret_once"}}</p>
+<code class="secret" id="secret">{{$d.Secret}}</code>
+<p><button type="button" class="secondary" data-copy="secret" data-copied="{{.L.T "common.copied"}}">{{.L.T "common.copy"}}</button></p>
+</section>
+{{end}}
+<div class="grid-main">
+<section>
+<h2>{{.L.T "webhooks.log"}}</h2>
+<p class="muted"><small>{{.L.T "webhooks.log_help"}}</small></p>
+{{if $d.Deliveries}}
+<div class="overflow-auto">
+<table class="compact striped">
+<thead><tr><th scope="col">{{.L.T "webhooks.time"}}</th><th scope="col">{{.L.T "webhooks.event"}}</th><th scope="col">{{.L.T "webhooks.state"}}</th><th scope="col">{{.L.T "webhooks.attempts"}}</th><th scope="col">{{.L.T "webhooks.result"}}</th></tr></thead>
+<tbody>
+{{range $d.Deliveries}}
+<tr>
+<td>{{$.L.DateTime .CreatedAt $.Loc}}</td>
+<td class="wrap"><code>{{.EventType}}</code><br><small class="muted">{{.ID}}</small></td>
+<td>{{$.L.T (printf "webhook_status.%s" .Status)}}{{if and (eq .Status "pending") (not .NextAttemptAt.IsZero)}}<br><small class="muted">{{$.L.T "webhooks.next" ($.L.DateTime .NextAttemptAt $.Loc)}}</small>{{end}}</td>
+<td>{{.Attempts}}</td>
+<td class="wrap">{{if .LastStatusCode}}HTTP {{.LastStatusCode}}{{end}}{{with .LastError}} <small class="muted">{{.}}</small>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "webhooks.no_deliveries"}}</p>
+{{end}}
+</section>
+<aside>
+<section class="panel">
+<h2>{{.L.T "webhooks.settings"}}</h2>
+<form method="post" action="/settings/webhooks/{{$e.ID}}" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{template "webhook-fields" (webhookArgs . $d.Form $d.Types)}}
+<label class="check"><input type="checkbox" name="active" role="switch"{{if $d.Form.Active}} checked{{end}}> {{.L.T "webhooks.active"}}</label>
+<small class="block">{{.L.T "webhooks.active_help"}}</small>
+<button type="submit">{{.L.T "common.save"}}</button>
+</form>
+<form method="post" action="/settings/webhooks/{{$e.ID}}/delete" data-confirm="{{.L.T "webhooks.delete_confirm"}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" class="secondary outline danger">{{.L.T "webhooks.delete"}}</button>
+</form>
+</section>
+</aside>
+</div>
+{{end}}

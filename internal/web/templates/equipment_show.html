@@ -1,0 +1,108 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$e := $d.Item}}
+<nav aria-label="breadcrumb"><ul><li><a href="/equipment">{{.L.T "nav.equipment"}}</a></li><li>{{$e.AssetTag}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1>{{$e.Name}}</h1>
+<p><strong>{{$e.AssetTag}}</strong> {{template "badge" (availabilityBadge .L $e.Availability)}} {{template "badge" (conditionBadge .L $e.Condition)}}{{if $e.Demo}} {{template "demo-tag" .L}}{{end}}</p>
+</div>
+<div class="actions">
+{{if .CanManageEquipment}}<a href="/equipment/{{$e.ID}}/edit" role="button" class="secondary">{{.L.T "common.edit"}}</a>{{end}}
+<a href="/labels?id={{$e.ID}}" role="button" class="secondary outline">{{.L.T "labels.print_one"}}</a>
+</div>
+</div>
+
+<div class="grid-main">
+<section>
+<dl class="details">
+<dt>{{.L.T "field.category"}}</dt><dd>{{with $e.CategoryName}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
+<dt>{{.L.T "field.loan_period"}}</dt><dd>{{.L.LoanDays $d.LoanDays}}</dd>
+<dt>{{.L.T "field.serial_number"}}</dt><dd>{{with $e.SerialNumber}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
+<dt>{{.L.T "field.location"}}</dt><dd>{{with $e.Location}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
+<dt>{{.L.T "field.status"}}</dt><dd>{{.L.ItemStatus $e.Status}}</dd>
+{{with $e.Description}}<dt>{{$.L.T "field.description"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+{{with $e.Notes}}<dt>{{$.L.T "field.notes"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+{{with $e.ExternalRef}}<dt>{{$.L.T "field.external_ref"}}</dt><dd class="wrap">{{.}}</dd>{{end}}
+<dt>{{.L.T "field.updated"}}</dt><dd>{{.L.DateTime $e.UpdatedAt .Loc}}</dd>
+<dt>{{.L.T "field.id"}}</dt><dd class="wrap"><small><code>{{$e.ID}}</code></small></dd>
+</dl>
+
+<h2>{{.L.T "equipment.history"}}</h2>
+{{if $d.Loans}}
+{{template "loan-table" (loans . $d.Loans "borrower")}}
+{{else}}
+<p class="empty-line">{{.L.T "equipment.no_loans"}}</p>
+{{end}}
+
+{{if $d.Audit}}
+<h2>{{.L.T "audit.title"}}</h2>
+{{template "audit-list" (audit . $d.Audit)}}
+{{end}}
+
+{{if .CanManageEquipment}}
+<hr>
+{{if $d.Loans}}
+<p class="muted">{{.L.T "equipment.delete_has_loans"}}</p>
+{{else}}
+<form method="post" action="/equipment/{{$e.ID}}/delete" data-confirm="{{.L.T "equipment.delete_confirm"}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" class="secondary outline danger">{{.L.T "equipment.delete"}}</button>
+</form>
+{{end}}
+{{end}}
+</section>
+
+<aside>
+{{with $e.Loan}}
+<section class="panel" id="return">
+<h2>{{$.L.T "loan.on_loan"}}</h2>
+<p><a href="/borrowers/{{.BorrowerID}}">{{.BorrowerName}}</a><br>
+{{$.L.T "field.due_date"}}: <strong>{{$.L.Date .DueDate}}</strong> {{template "badge" (stateBadge $.L (.State $.Today))}}<br>
+<small class="muted">{{$.L.DueText .DueDate false $.Today}}</small></p>
+{{if $.CanLend}}
+{{template "return-form" (returnArgs $ .ID $d.Return "equipment")}}
+<p><a href="/loans/{{.ID}}#extend">{{$.L.T "loan.extend"}}</a> · <a href="/loans/{{.ID}}">{{$.L.T "loan.details"}}</a></p>
+{{end}}
+</section>
+{{else}}
+{{if eq (str $e.Status) "active"}}
+{{if .CanLend}}
+<section class="panel" id="checkout">
+<h2>{{.L.T "loan.checkout"}}</h2>
+{{$f := $d.Checkout}}
+<form method="post" action="/equipment/{{$e.ID}}/checkout" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="borrower-search">{{.L.T "field.borrower"}} <span class="req" aria-hidden="true">*</span></label>
+<input type="search" id="borrower-search" placeholder="{{.L.T "loan.borrower_search"}}" data-filter-select="borrower_id" autocomplete="off" aria-label="{{.L.T "loan.borrower_search"}}">
+<select id="borrower_id" name="borrower_id" required size="6" aria-label="{{.L.T "field.borrower"}}"{{if err $f.Errors "borrower_id"}} aria-invalid="true"{{end}}>
+<option value="">{{.L.T "loan.choose_borrower"}}</option>
+{{range $d.Borrowers}}<option value="{{.ID}}"{{if eq .ID $f.BorrowerID}} selected{{end}}>{{.Name}}{{with .Reference}} ({{.}}){{end}}{{with .Group}} – {{.}}{{end}}</option>{{end}}
+</select>
+{{template "field-error" (.L.T (err $f.Errors "borrower_id"))}}
+<p><small><a href="/borrowers/new?next={{$e.ID}}">{{.L.T "loan.new_borrower"}}</a></small></p>
+<label>{{.L.T "field.due_date"}} <span class="req" aria-hidden="true">*</span>
+<input type="date" name="due_date" value="{{$f.DueDate}}" min="{{.Today}}" required{{if err $f.Errors "due_date"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "loan.due_help" (.L.LoanDays $d.LoanDays)}}</small>
+{{template "field-error" (.L.T (err $f.Errors "due_date"))}}
+</label>
+<label>{{.L.T "field.checkout_note"}}
+<input type="text" name="note" value="{{$f.Note}}" maxlength="200"{{if err $f.Errors "note"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $f.Errors "note"))}}
+</label>
+<button type="submit">{{.L.T "loan.checkout"}}</button>
+</form>
+</section>
+{{end}}
+{{else}}
+<p class="flash flash-warning">{{.L.T "equipment.not_lendable" (.L.ItemStatus $e.Status)}}</p>
+{{end}}
+{{end}}
+<section class="panel">
+<h2>{{.L.T "labels.qr"}}</h2>
+<img class="qr" src="/equipment/{{$e.ID}}/qr.svg" alt="{{.L.T "labels.qr_alt" $e.AssetTag}}" width="144" height="144">
+<p><small class="muted">{{.L.T "labels.qr_help"}}</small></p>
+</section>
+</aside>
+</div>
+{{end}}

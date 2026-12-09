@@ -1,0 +1,72 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>{{.L.T "nav.settings"}}</h1>
+<nav class="actions" aria-label="{{.L.T "settings.more"}}">
+<a href="/import" role="button" class="secondary outline">{{.L.T "import.title"}}</a>
+<a href="/audit" role="button" class="secondary outline">{{.L.T "audit.title"}}</a>
+<a href="/settings/webhooks" role="button" class="secondary outline">{{.L.T "webhooks.title"}}</a>
+<a href="/settings/api-tokens" role="button" class="secondary outline">{{.L.T "tokens.title"}}</a>
+</nav>
+<div class="grid-2">
+<section>
+<h2>{{.L.T "settings.lending"}}</h2>
+<form method="post" action="/settings" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "settings.org_name"}}
+<input type="text" name="org_name" value="{{$d.OrgName}}" maxlength="100"{{if err $d.Errors "org_name"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "settings.org_name_help"}}</small>
+{{template "field-error" (.L.T (err $d.Errors "org_name"))}}
+</label>
+<label>{{.L.T "settings.default_loan_days"}}
+<input type="number" name="default_loan_days" value="{{$d.DefaultLoanDays}}" min="1" max="365" step="1" inputmode="numeric" required{{if err $d.Errors "default_loan_days"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "settings.default_loan_days_help"}}</small>
+{{template "field-error" (.L.T (err $d.Errors "default_loan_days"))}}
+</label>
+<fieldset>
+<legend>{{.L.T "settings.reminders"}}</legend>
+<label>{{.L.T "settings.reminder_before"}}
+<input type="text" name="reminder_before" value="{{$d.ReminderBefore}}" inputmode="numeric" maxlength="60" placeholder="2, 0"{{if err $d.Errors "reminder_before"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "settings.reminder_before_help"}}</small>
+{{template "field-error" (.L.T (err $d.Errors "reminder_before"))}}
+</label>
+<label>{{.L.T "settings.reminder_overdue"}}
+<input type="text" name="reminder_overdue" value="{{$d.ReminderOverdue}}" inputmode="numeric" maxlength="60" placeholder="1, 7"{{if err $d.Errors "reminder_overdue"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "settings.reminder_overdue_help"}}</small>
+{{template "field-error" (.L.T (err $d.Errors "reminder_overdue"))}}
+</label>
+<label class="check"><input type="checkbox" name="remind_borrowers" role="switch"{{if $d.RemindBorrowers}} checked{{end}}> {{.L.T "settings.remind_borrowers"}}</label>
+<label class="check"><input type="checkbox" name="remind_staff" role="switch"{{if $d.RemindStaff}} checked{{end}}> {{.L.T "settings.remind_staff"}}</label>
+<small class="block">{{.L.T "settings.reminders_help"}}</small>
+</fieldset>
+<button type="submit">{{.L.T "common.save"}}</button>
+</form>
+</section>
+<section>
+<h2>{{.L.T "settings.email"}}</h2>
+{{with $d.SMTP}}
+<dl class="details">
+<dt>{{$.L.T "settings.smtp_server"}}</dt><dd class="wrap">{{.Host}}:{{.Port}}</dd>
+<dt>{{$.L.T "settings.smtp_security"}}</dt><dd>{{.Security}}</dd>
+<dt>{{$.L.T "settings.smtp_from"}}</dt><dd class="wrap">{{.From}}</dd>
+<dt>{{$.L.T "settings.smtp_auth"}}</dt><dd>{{if .Username}}{{$.L.T "common.yes"}}{{else}}{{$.L.T "common.no"}}{{end}}</dd>
+</dl>
+<div class="actions">
+<form method="post" action="/settings/test-email" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">{{$.L.T "settings.send_test"}}</button></form>
+<form method="post" action="/settings/run-reminders" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary outline">{{$.L.T "settings.run_now"}}</button></form>
+</div>
+<p class="muted">{{$.L.T "settings.run_help"}}</p>
+{{else}}
+<p class="flash flash-info">{{.L.T "settings.email_off"}}</p>
+<p class="muted">{{.L.T "settings.email_howto"}}</p>
+{{end}}
+<h2>{{.L.T "settings.server"}}</h2>
+<dl class="details">
+<dt>{{.L.T "settings.version"}}</dt><dd>{{$d.Version}}</dd>
+<dt>{{.L.T "settings.timezone"}}</dt><dd>{{$d.Timezone}}</dd>
+<dt>{{.L.T "settings.default_language"}}</dt><dd>{{.L.T (printf "lang.%s" $d.DefaultLang)}}</dd>
+<dt>{{.L.T "settings.base_url"}}</dt><dd class="wrap">{{with $d.BaseURL}}{{.}}{{else}}<span class="muted">{{$.L.T "settings.base_url_unset"}}</span>{{end}}</dd>
+</dl>
+<p class="muted">{{.L.T "settings.env_help"}}</p>
+</section>
+</div>
+{{end}}
