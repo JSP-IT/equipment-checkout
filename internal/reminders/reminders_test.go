@@ -158,7 +158,7 @@ func TestConfigValidate(t *testing.T) {
 }
 
 func TestValidAddress(t *testing.T) {
-	for _, a := range []string{"borrower@example.com", "first.last+tag@sub.example.fi"} {
+	for _, a := range []string{"borrower@example.com", "first.last+tag@sub.example.org"} {
 		if !ValidAddress(a) {
 			t.Errorf("%q refused", a)
 		}
