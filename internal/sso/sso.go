@@ -1,0 +1,208 @@
+// Package sso signs people in through an OpenID Connect provider, such as the Keycloak of JSP-IT Business Suite,
+// and checks the provider's access tokens for the suite's summary endpoint.
+package sso
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/JSP-IT/equipment-checkout/internal/store"
+)
+
+// Config holds the provider settings.
+type Config struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string // the app's public base URL + /auth/oidc/callback
+}
+
+// Claims is what the app uses from a verified token.
+type Claims struct {
+	Subject       string
+	Email         string
+	EmailVerified bool
+	Name          string
+	Roles         []string // the person's roles for this app's client
+}
+
+// Role maps the token's roles to the app's role. The most privileged known role wins; unknown roles are
+// ignored. It returns false when the person has no role in the app.
+func (c Claims) Role() (store.Role, bool) {
+	best, found := store.Role(""), false
+	rank := map[store.Role]int{store.RoleUser: 1, store.RoleAdmin: 2}
+	for _, r := range c.Roles {
+		role := store.Role(strings.ToLower(strings.TrimSpace(r)))
+		if rank[role] > rank[best] {
+			best, found = role, true
+		}
+	}
+	return best, found
+}
+
+// Identity turns the claims into a store identity with the given role.
+func (c Claims) Identity(role store.Role, language string) store.Identity {
+	return store.Identity{Subject: c.Subject, Email: c.Email, EmailVerified: c.EmailVerified, Name: c.Name,
+		Role: role, Language: language}
+}
+
+// ErrUnavailable means the provider could not be reached (discovery failed).
+var ErrUnavailable = errors.New("single sign-on provider is not reachable")
+
+// Client talks to the provider. Discovery happens on first use and is retried until it works, so the app can
+// start before the provider is ready.
+type Client struct {
+	cfg  Config
+	http *http.Client
+
+	mu         sync.Mutex
+	provider   *oidc.Provider
+	endSession string
+}
+
+// New makes a client. httpClient may be nil.
+func New(cfg Config, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	cfg.Issuer = strings.TrimRight(cfg.Issuer, "/")
+	return &Client{cfg: cfg, http: httpClient}
+}
+
+// IssuerOrigin is the provider's scheme and host, for the Content-Security-Policy.
+func (c *Client) IssuerOrigin() string {
+	u, err := url.Parse(c.cfg.Issuer)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (c *Client) ctx(ctx context.Context) context.Context { return oidc.ClientContext(ctx, c.http) }
+
+func (c *Client) discover(ctx context.Context) (*oidc.Provider, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.provider != nil {
+		return c.provider, nil
+	}
+	ctx, cancel := context.WithTimeout(c.ctx(ctx), 10*time.Second)
+	defer cancel()
+	p, err := oidc.NewProvider(ctx, c.cfg.Issuer)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	var extra struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if err := p.Claims(&extra); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	c.provider, c.endSession = p, extra.EndSession
+	return p, nil
+}
+
+func (c *Client) oauth(p *oidc.Provider) *oauth2.Config {
+	return &oauth2.Config{ClientID: c.cfg.ClientID, ClientSecret: c.cfg.ClientSecret, RedirectURL: c.cfg.RedirectURL,
+		Endpoint: p.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
+}
+
+// AuthCodeURL is where the browser goes to sign in (authorization code flow with PKCE).
+func (c *Client) AuthCodeURL(ctx context.Context, state, nonce, verifier string) (string, error) {
+	p, err := c.discover(ctx)
+	if err != nil {
+		return "", err
+	}
+	return c.oauth(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), nil
+}
+
+// Exchange turns the callback's code into the verified claims of the ID token, and returns the raw ID token for
+// signing out later.
+func (c *Client) Exchange(ctx context.Context, code, verifier, nonce string) (Claims, string, error) {
+	p, err := c.discover(ctx)
+	if err != nil {
+		return Claims{}, "", err
+	}
+	tok, err := c.oauth(p).Exchange(c.ctx(ctx), code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return Claims{}, "", fmt.Errorf("code exchange: %w", err)
+	}
+	raw, _ := tok.Extra("id_token").(string)
+	if raw == "" {
+		return Claims{}, "", errors.New("no ID token in the token response")
+	}
+	idt, err := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID}).Verify(c.ctx(ctx), raw)
+	if err != nil {
+		return Claims{}, "", fmt.Errorf("ID token: %w", err)
+	}
+	if idt.Nonce != nonce {
+		return Claims{}, "", errors.New("ID token: nonce does not match")
+	}
+	cl, err := c.claims(idt)
+	return cl, raw, err
+}
+
+// VerifyAccessToken checks a bearer token for the summary endpoint: signature, issuer, expiry and that the
+// audience includes this app's client.
+func (c *Client) VerifyAccessToken(ctx context.Context, raw string) (Claims, error) {
+	p, err := c.discover(ctx)
+	if err != nil {
+		return Claims{}, err
+	}
+	t, err := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID}).Verify(c.ctx(ctx), raw)
+	if err != nil {
+		return Claims{}, err
+	}
+	return c.claims(t)
+}
+
+func (c *Client) claims(t *oidc.IDToken) (Claims, error) {
+	var raw struct {
+		Email             string `json:"email"`
+		EmailVerified     any    `json:"email_verified"`
+		Name              string `json:"name"`
+		PreferredUsername string `json:"preferred_username"`
+		ResourceAccess    map[string]struct {
+			Roles []string `json:"roles"`
+		} `json:"resource_access"`
+	}
+	if err := t.Claims(&raw); err != nil {
+		return Claims{}, err
+	}
+	if t.Subject == "" {
+		return Claims{}, errors.New("token has no subject")
+	}
+	cl := Claims{Subject: t.Subject, Email: raw.Email, Name: raw.Name, Roles: raw.ResourceAccess[c.cfg.ClientID].Roles}
+	// Some providers send email_verified as a string.
+	switch v := raw.EmailVerified.(type) {
+	case bool:
+		cl.EmailVerified = v
+	case string:
+		cl.EmailVerified = v == "true"
+	}
+	if cl.Name == "" {
+		cl.Name = raw.PreferredUsername
+	}
+	return cl, nil
+}
+
+// LogoutURL is where the browser goes to end the provider session, or "" if the provider has none.
+func (c *Client) LogoutURL(ctx context.Context, idToken, postLogout string) string {
+	if _, err := c.discover(ctx); err != nil || c.endSession == "" {
+		return ""
+	}
+	q := url.Values{"client_id": {c.cfg.ClientID}, "post_logout_redirect_uri": {postLogout}}
+	if idToken != "" {
+		q.Set("id_token_hint", idToken)
+	}
+	return c.endSession + "?" + q.Encode()
+}

@@ -1,0 +1,200 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/JSP-IT/equipment-checkout/internal/domain"
+)
+
+// Demo data is example content for trying the register: the DEMO_DATA setting adds it to an empty database, and
+// JSP-IT Business Suite adds and removes it (POST and DELETE /api/suite/demo). Every row it adds has demo = 1, so
+// that removing it never touches real data. A loan of an example item or to an example borrower is example data
+// too, whoever made it.
+
+// DemoData is a set of example people, categories, equipment, borrowers and loans.
+type DemoData struct {
+	// Users are made-up staff. They are stored inactive, without a password and without a single sign-on
+	// subject, so they cannot sign in.
+	Users []User
+	// Categories are those the equipment uses. An existing category with the same name is used as it is;
+	// otherwise the category is created and marked.
+	Categories []Category
+	Equipment  []DemoEquipment
+	Borrowers  []BorrowerInput
+	Loans      []DemoLoan
+}
+
+// DemoEquipment is an example item.
+type DemoEquipment struct {
+	Input     EquipmentInput // CategoryID is ignored: Category says it
+	Category  int            // index in DemoData.Categories, or -1
+	CreatedAt time.Time
+}
+
+// DemoLoan is an example loan, open or returned.
+type DemoLoan struct {
+	Equipment       int // index in DemoData.Equipment
+	Borrower        int // index in DemoData.Borrowers
+	By              int // index in DemoData.Users, or DemoCaller
+	CheckedOutAt    time.Time
+	DueDate         domain.Date
+	ReturnedAt      time.Time // zero: still out
+	ReturnCondition domain.Condition
+	Note            string
+}
+
+// DemoCaller is the person who adds the demo data, in DemoLoan.By.
+const DemoCaller = -1
+
+// ErrDemoUser is returned when single sign-on would link a person to a made-up demo user.
+var ErrDemoUser = errors.New("the email address belongs to a demo user")
+
+// ErrNotEmpty is returned when demo data is added at start to a register that has equipment already.
+var ErrNotEmpty = errors.New("the register has equipment already")
+
+// DemoCount returns the number of demo records stored.
+func (s *Store) DemoCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM users WHERE demo = 1) + (SELECT COUNT(*) FROM categories WHERE demo = 1)
+		+ (SELECT COUNT(*) FROM equipment WHERE demo = 1) + (SELECT COUNT(*) FROM borrowers WHERE demo = 1)
+		+ (SELECT COUNT(*) FROM loans WHERE demo = 1)`).Scan(&n)
+	return n, err
+}
+
+// RemoveDemo removes every demo record and nothing else. Real equipment in a demo category loses its category,
+// and real records made or changed by a demo user lose that reference.
+func (s *Store) RemoveDemo(ctx context.Context) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error { return removeDemo(ctx, tx) })
+}
+
+func removeDemo(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{
+		// Loans of demo items or to demo borrowers are demo loans (see checkout), so nothing real is left
+		// pointing at the demo items and borrowers removed below. Their reminder log goes with them.
+		"DELETE FROM loans WHERE demo = 1 OR equipment_id IN (SELECT id FROM equipment WHERE demo = 1) OR borrower_id IN (SELECT id FROM borrowers WHERE demo = 1)",
+		"DELETE FROM audit_events WHERE demo = 1",
+		"DELETE FROM equipment WHERE demo = 1",
+		"DELETE FROM borrowers WHERE demo = 1",
+		"DELETE FROM categories WHERE demo = 1",
+		"DELETE FROM users WHERE demo = 1",
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReplaceDemo removes the demo data there is and adds data, in one transaction. caller is the user who adds it.
+// It returns the number of demo records stored.
+func (s *Store) ReplaceDemo(ctx context.Context, data DemoData, caller Actor) (int, error) {
+	var n int
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := removeDemo(ctx, tx); err != nil {
+			return err
+		}
+		now := s.nowText()
+		users := make([]Actor, len(data.Users))
+		for i, u := range data.Users {
+			res, err := tx.ExecContext(ctx, `INSERT INTO users (email, name, password_hash, role, language, active, created_at, demo)
+				VALUES (?, ?, '', ?, ?, 0, ?, 1)`, strings.TrimSpace(u.Email), strings.TrimSpace(u.Name), u.Role, u.Language, now)
+			if err != nil {
+				if strings.Contains(err.Error(), "UNIQUE") {
+					return ErrEmailTaken
+				}
+				return err
+			}
+			id, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			users[i] = Actor{UserID: id, Name: strings.TrimSpace(u.Name)}
+			n++
+		}
+		person := func(i int) Actor {
+			if i >= 0 && i < len(users) {
+				return users[i]
+			}
+			return caller
+		}
+		categories := make([]string, len(data.Categories))
+		for i, c := range data.Categories {
+			err := tx.QueryRowContext(ctx, "SELECT id FROM categories WHERE name = ?", strings.TrimSpace(c.Name)).Scan(&categories[i])
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			categories[i] = NewID()
+			days := any(nil)
+			if c.LoanDays > 0 {
+				days = c.LoanDays
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO categories (id, name, description, loan_days, demo) VALUES (?, ?, ?, ?, 1)",
+				categories[i], strings.TrimSpace(c.Name), strings.TrimSpace(c.Description), days); err != nil {
+				return err
+			}
+			n++
+		}
+		items := make([]string, len(data.Equipment))
+		for i, e := range data.Equipment {
+			in := normalizeEquipment(e.Input)
+			in.CategoryID = ""
+			if e.Category >= 0 && e.Category < len(categories) {
+				in.CategoryID = categories[e.Category]
+			}
+			items[i] = NewID()
+			at := e.CreatedAt.UTC().Format(time.RFC3339)
+			if err := insertEquipment(ctx, tx, items[i], in, at, caller, true); err != nil {
+				if strings.Contains(err.Error(), "UNIQUE") {
+					return ErrAssetTagTaken
+				}
+				return err
+			}
+			n++
+		}
+		borrowers := make([]string, len(data.Borrowers))
+		for i, b := range data.Borrowers {
+			borrowers[i] = NewID()
+			if err := insertBorrower(ctx, tx, borrowers[i], normalizeBorrower(b), now, caller, true); err != nil {
+				if strings.Contains(err.Error(), "UNIQUE") {
+					return ErrReferenceTaken
+				}
+				return err
+			}
+			n++
+		}
+		for _, l := range data.Loans {
+			id := NewID()
+			by := person(l.By)
+			out := l.CheckedOutAt.UTC().Format(time.RFC3339)
+			if err := checkout(ctx, tx, id, CheckoutInput{EquipmentID: items[l.Equipment], BorrowerID: borrowers[l.Borrower],
+				DueDate: l.DueDate, Note: l.Note}, out, by, true); err != nil {
+				return err
+			}
+			if !l.ReturnedAt.IsZero() {
+				if err := returnLoan(ctx, tx, id, l.ReturnCondition, "", l.ReturnedAt.UTC().Format(time.RFC3339), by); err != nil {
+					return err
+				}
+			}
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// EquipmentCount returns the number of items that are not demo data.
+func (s *Store) EquipmentCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM equipment WHERE demo = 0").Scan(&n)
+	return n, err
+}
