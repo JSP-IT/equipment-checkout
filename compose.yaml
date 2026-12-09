@@ -1,0 +1,27 @@
+# Example: docker compose up -d, then open http://localhost:8080 and sign in with ADMIN_EMAIL and the password.
+# Remove ADMIN_PASSWORD after the first start (or use ADMIN_PASSWORD_FILE with a Docker secret).
+services:
+  checkout:
+    build: .
+    image: equipment-checkout:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: change-this-password
+      DEFAULT_LANGUAGE: en
+      TZ: Europe/Helsinki
+      # BASE_URL: https://lending.example.com
+      # DEMO_DATA: "true"
+      # SMTP_HOST: smtp.example.com
+      # SMTP_PORT: "587"
+      # SMTP_SECURITY: starttls
+      # SMTP_USERNAME: lending@example.com
+      # SMTP_PASSWORD: ...
+      # SMTP_FROM: Equipment Checkout <lending@example.com>
+    volumes:
+      - checkout-data:/data
+
+volumes:
+  checkout-data:

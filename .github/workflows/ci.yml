@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Verification only. This workflow never publishes or deploys anything.
+jobs:
+  checks:
+    name: Format, vet, test and licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Modules are tidy and verified
+        run: |
+          go mod verify
+          go mod tidy -diff
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "::error::Not formatted: $unformatted"; exit 1; fi
+      - name: Vet
+        run: go vet ./...
+      - name: Tests (race detector)
+        env:
+          TZ: Europe/Helsinki
+        run: go test -race -count=1 ./...
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Dependency licences and THIRD_PARTY_LICENSES.txt
+        run: go run ./scripts/checklicenses
+      - name: OpenAPI document and event schemas are valid JSON
+        run: |
+          for f in api/openapi.json docs/events/*.schema.json; do
+            python3 -m json.tool "$f" > /dev/null || { echo "::error::$f is not valid JSON"; exit 1; }
+          done
+      - name: Changelog and release notes exist for the version
+        run: |
+          version=$(cat VERSION)
+          test -f ".github/release-notes-v$version.md" || { echo "::error::.github/release-notes-v$version.md is missing"; exit 1; }
+          grep -q "## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no entry for $version"; exit 1; }
+      - name: Cross-compile
+        run: |
+          for target in linux/amd64 linux/arm64 windows/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/equipment-checkout
+          done
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --build-arg VERSION="$(cat VERSION)" -t equipment-checkout:ci .
+      - name: Smoke test
+        run: |
+          docker volume create eqc-data
+          docker run -d --name eqc -p 8080:8080 -v eqc-data:/data \
+            -e ADMIN_EMAIL=admin@example.com -e ADMIN_PASSWORD=ci-admin-password -e DEMO_DATA=true \
+            equipment-checkout:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          docker logs eqc
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/login)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "303"
+          curl -sI http://127.0.0.1:8080/login | grep -i "^content-security-policy:"
+          test "$(docker inspect -f '{{.Config.User}}' eqc)" = "nonroot:nonroot"
+          # The API describes itself and refuses callers without a token.
+          curl -fsS http://127.0.0.1:8080/api/v1/openapi.json | grep -q '"openapi": "3.1'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/equipment)" = "401"
+          # Single sign-on is off: the suite endpoints are not there.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/suite/summary)" = "404"
+          # Sign in and read the overview, the loans and a CSV export with the demo data.
+          curl -s -c jar -o /dev/null -d "email=admin@example.com&password=ci-admin-password" http://127.0.0.1:8080/login
+          curl -s -b jar http://127.0.0.1:8080/ | grep -q "Mirrorless camera"
+          curl -s -b jar "http://127.0.0.1:8080/loans?state=overdue" | grep -q "DEMO-TL-01"
+          curl -s -b jar http://127.0.0.1:8080/export/equipment.csv | grep -q "DEMO-AV-02"
+          # The container reports healthy and keeps its data across a restart.
+          for i in $(seq 1 40); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' eqc)" = "healthy" ] && break
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' eqc)" = "healthy"
+          docker restart eqc
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -s -c jar2 -o /dev/null -d "email=admin@example.com&password=ci-admin-password" http://127.0.0.1:8080/login
+          curl -s -b jar2 http://127.0.0.1:8080/equipment | grep -q "DEMO-AV-02"
+          docker exec eqc /usr/local/bin/equipment-checkout version | grep -qx "$(cat VERSION)"
+      - name: Build the arm64 image as the release does
+        run: |
+          docker buildx create --name ci --use
+          docker buildx build --platform linux/arm64 --build-arg VERSION="$(cat VERSION)" --output type=local,dest=arm64 .
+          file arm64/usr/local/bin/equipment-checkout | tee /dev/stderr | grep -q "ARM aarch64"
