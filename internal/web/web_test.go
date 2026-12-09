@@ -475,7 +475,7 @@ func TestCheckoutReturnAndExtend(t *testing.T) {
 		}
 	}
 	// The changes were recorded as webhook events (no endpoint yet, so no deliveries).
-	if n, _ := e.st.WebhookDeliveries(ctx, "", 50); len(n) != 0 {
+	if n, _ := e.st.DueWebhookDeliveries(ctx, 50); len(n) != 0 {
 		t.Errorf("deliveries without endpoints: %d", len(n))
 	}
 }

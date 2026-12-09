@@ -169,6 +169,8 @@ func optText(s sql.NullString) *string {
 // inside a transaction that first removes the demo data exactly as DELETE /api/suite/demo does and is then
 // rolled back, so nothing is changed.
 func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error) {
+	// The settings are read before the transaction: the store has one connection, which the transaction holds.
+	l := s.Lending(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, SuiteData{}, err
@@ -183,7 +185,6 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 	}
 	data := SuiteData{Categories: []SuiteCategory{}, Equipment: []SuiteEquipment{}, Borrowers: []SuiteBorrower{},
 		Loans: []SuiteLoan{}, ReminderDeliveries: []SuiteDelivery{}, AuditEvents: []SuiteAuditEvent{}}
-	l := s.Lending(ctx)
 	data.Settings = SuiteSettings{OrgName: l.OrgName, DefaultLoanDays: l.DefaultLoanDays, ReminderBefore: l.ReminderBefore,
 		ReminderOverdue: l.ReminderOverdue, RemindBorrowers: l.RemindBorrowers, RemindStaff: l.RemindStaff}
 
