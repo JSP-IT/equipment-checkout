@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav aria-label="breadcrumb"><ul><li><a href="/equipment">{{.L.T "nav.equipment"}}</a></li><li>{{.L.T "nav.categories"}}</li></ul></nav>
+<div class="page-head">
+<h1>{{.L.T "nav.categories"}}</h1>
+{{if .CanManageEquipment}}<a href="/categories/new" role="button">{{.L.T "category.new"}}</a>{{end}}
+</div>
+<p class="muted">{{.L.T "category.intro" (.L.LoanDays $d.DefaultLoanDays)}}</p>
+{{if $d.Categories}}
+<div class="overflow-auto">
+<table class="striped">
+<thead><tr><th scope="col">{{.L.T "field.name"}}</th><th scope="col">{{.L.T "field.loan_period"}}</th><th scope="col">{{.L.T "nav.equipment"}}</th>{{if .CanManageEquipment}}<th scope="col"><span class="visually-hidden">{{.L.T "common.actions"}}</span></th>{{end}}</tr></thead>
+<tbody>
+{{range $d.Categories}}
+<tr>
+<td><strong>{{.Name}}</strong>{{with .Description}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td>{{if .LoanDays}}{{$.L.LoanDays .LoanDays}}{{else}}<span class="muted">{{$.L.T "category.default_period" ($.L.LoanDays $d.DefaultLoanDays)}}</span>{{end}}</td>
+<td><a href="/equipment?category={{.ID}}">{{.Items}}</a></td>
+{{if $.CanManageEquipment}}<td><a href="/categories/{{.ID}}/edit">{{$.L.T "common.edit"}}</a></td>{{end}}
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "category.none"}}</p>
+{{end}}
+{{end}}

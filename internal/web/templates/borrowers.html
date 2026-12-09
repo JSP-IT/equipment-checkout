@@ -1,0 +1,41 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+<h1>{{.L.T "nav.borrowers"}}</h1>
+<div class="actions">
+{{if .CanLend}}<a href="/borrowers/new" role="button">{{.L.T "borrower.new"}}</a>{{end}}
+{{if .CanExportPersonalData}}<a href="/export/borrowers.csv" role="button" class="secondary outline" download>{{.L.T "export.csv"}}</a>{{end}}
+</div>
+</div>
+<p class="muted">{{.L.T "borrower.privacy"}}</p>
+<form method="get" action="/borrowers" class="filters three" role="search" hx-get="/borrowers" hx-target="#results" hx-trigger="input changed delay:300ms from:input[type=search], change from:input[type=checkbox]" hx-push-url="true">
+<input type="search" name="q" value="{{$d.Q}}" placeholder="{{.L.T "borrower.search"}}" aria-label="{{.L.T "borrower.search"}}" maxlength="200">
+<label class="check"><input type="checkbox" name="inactive" value="1"{{if $d.IncludeInactive}} checked{{end}}> {{.L.T "borrower.include_inactive"}}</label>
+<button type="submit" class="secondary">{{.L.T "filter.apply"}}</button>
+</form>
+{{block "results" .}}
+<div id="results">
+{{$d := .Data}}
+<p class="list-meta"><span>{{.L.N "borrower.count" (len $d.Borrowers)}}</span></p>
+{{if $d.Borrowers}}
+<div class="overflow-auto">
+<table class="records striped">
+<thead><tr><th scope="col">{{.L.T "field.name"}}</th><th scope="col">{{.L.T "field.reference"}}</th><th scope="col">{{.L.T "field.group"}}</th><th scope="col">{{.L.T "borrower.open_loans"}}</th></tr></thead>
+<tbody>
+{{range $d.Borrowers}}
+<tr{{if not .Active}} class="inactive"{{end}}>
+<td data-label="{{$.L.T "field.name"}}"><a href="/borrowers/{{.ID}}">{{.Name}}</a>{{if .Anonymized}} <span class="tag">{{$.L.T "borrower.anonymized"}}</span>{{else if not .Active}} <span class="tag">{{$.L.T "borrower.inactive"}}</span>{{end}}{{if .Demo}} {{template "demo-tag" $.L}}{{end}}</td>
+<td data-label="{{$.L.T "field.reference"}}">{{with .Reference}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
+<td data-label="{{$.L.T "field.group"}}">{{with .Group}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
+<td data-label="{{$.L.T "borrower.open_loans"}}">{{.OpenLoans}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "borrower.none"}}</p>
+{{end}}
+</div>
+{{end}}
+{{end}}

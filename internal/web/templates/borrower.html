@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$b := $d.Borrower}}
+<nav aria-label="breadcrumb"><ul><li><a href="/borrowers">{{.L.T "nav.borrowers"}}</a></li><li>{{$b.Name}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1>{{$b.Name}}</h1>
+<p>{{if $b.Anonymized}}<span class="tag">{{.L.T "borrower.anonymized"}}</span>{{else if not $b.Active}}<span class="tag">{{.L.T "borrower.inactive"}}</span>{{end}}{{if $b.Demo}} {{template "demo-tag" .L}}{{end}}</p>
+</div>
+{{if and .CanLend (not $b.Anonymized)}}<div class="actions"><a href="/borrowers/{{$b.ID}}/edit" role="button" class="secondary">{{.L.T "common.edit"}}</a></div>{{end}}
+</div>
+{{if not $b.Anonymized}}
+<dl class="details">
+<dt>{{.L.T "field.reference"}}</dt><dd>{{with $b.Reference}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
+<dt>{{.L.T "field.group"}}</dt><dd>{{with $b.Group}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
+<dt>{{.L.T "field.email"}}</dt><dd class="wrap">{{with $b.Email}}{{.}}{{else}}<span class="muted">{{$.L.T "borrower.no_email"}}</span>{{end}}</dd>
+{{with $b.Notes}}<dt>{{$.L.T "field.notes"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+</dl>
+{{else}}
+<p class="muted">{{.L.T "borrower.anonymized_help"}}</p>
+{{end}}
+
+<h2>{{.L.T "borrower.loans"}}</h2>
+{{if $d.Loans}}
+{{template "loan-table" (loans . $d.Loans "equipment")}}
+{{else}}
+<p class="empty-line">{{.L.T "borrower.no_loans"}}</p>
+{{end}}
+
+{{if and .CanRemoveBorrowers (not $b.Anonymized)}}
+<hr>
+<h2>{{.L.T "borrower.remove"}}</h2>
+<p class="muted">{{.L.T "borrower.remove_help"}}</p>
+<div class="actions">
+{{if $d.Loans}}
+<form method="post" action="/borrowers/{{$b.ID}}/anonymize" data-confirm="{{.L.T "borrower.anonymize_confirm"}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" class="secondary outline danger">{{.L.T "borrower.anonymize"}}</button>
+</form>
+{{else}}
+<form method="post" action="/borrowers/{{$b.ID}}/delete" data-confirm="{{.L.T "borrower.delete_confirm"}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" class="secondary outline danger">{{.L.T "borrower.delete"}}</button>
+</form>
+{{end}}
+</div>
+{{end}}
+{{end}}

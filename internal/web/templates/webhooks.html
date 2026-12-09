@@ -1,0 +1,42 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$f := $d.Form}}
+<nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li>{{.L.T "webhooks.title"}}</li></ul></nav>
+<h1>{{.L.T "webhooks.title"}}</h1>
+<p class="muted">{{.L.T "webhooks.intro"}}</p>
+{{if $d.Secret}}
+<section class="panel" aria-labelledby="secret-title">
+<h2 id="secret-title">{{.L.T "webhooks.secret_title"}}</h2>
+<p>{{.L.T "webhooks.secret_once"}}</p>
+<code class="secret" id="secret">{{$d.Secret}}</code>
+<p class="actions"><button type="button" class="secondary" data-copy="secret" data-copied="{{.L.T "common.copied"}}">{{.L.T "common.copy"}}</button> <a href="/settings/webhooks/{{$d.SecretFor}}">{{.L.T "webhooks.open"}}</a></p>
+</section>
+{{end}}
+{{if $d.Endpoints}}
+<div class="overflow-auto">
+<table class="striped">
+<thead><tr><th scope="col">{{.L.T "webhooks.url"}}</th><th scope="col">{{.L.T "webhooks.events"}}</th><th scope="col">{{.L.T "webhooks.state"}}</th><th scope="col">{{.L.T "webhooks.queue"}}</th></tr></thead>
+<tbody>
+{{range $d.Endpoints}}
+<tr{{if not .Active}} class="inactive"{{end}}>
+<td class="wrap"><a href="/settings/webhooks/{{.ID}}">{{.URL}}</a>{{with .Description}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td>{{if .Events}}{{len .Events}}{{else}}{{$.L.T "webhooks.all_events"}}{{end}}</td>
+<td>{{if .Active}}<span class="badge tone-good">{{$.L.T "webhooks.on"}}</span>{{else}}<span class="badge tone-neutral">{{$.L.T "webhooks.off"}}</span>{{end}}{{with .DisabledReason}}<br><small class="muted">{{.}}</small>{{end}}</td>
+<td>{{.Pending}} / <span{{if .Failed}} class="req"{{end}}>{{.Failed}}</span></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+<p class="muted"><small>{{.L.T "webhooks.queue_help"}}</small></p>
+{{else}}
+<p class="empty-line">{{.L.T "webhooks.none"}}</p>
+{{end}}
+
+<h2>{{.L.T "webhooks.add"}}</h2>
+<form method="post" action="/settings/webhooks" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{template "webhook-fields" (webhookArgs . $f $d.Types)}}
+<button type="submit">{{.L.T "webhooks.add"}}</button>
+</form>
+{{end}}

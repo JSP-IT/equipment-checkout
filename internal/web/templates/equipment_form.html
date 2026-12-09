@@ -1,0 +1,75 @@
+{{define "content"}}
+{{$f := .Data}}
+{{$e := $f.Errors}}
+<nav aria-label="breadcrumb"><ul><li><a href="/equipment">{{.L.T "nav.equipment"}}</a></li>{{if $f.ID}}<li><a href="/equipment/{{$f.ID}}">{{$f.AssetTag}}</a></li>{{end}}<li>{{.Title}}</li></ul></nav>
+<h1>{{.Title}}</h1>
+<form method="post" action="{{if $f.ID}}/equipment/{{$f.ID}}{{else}}/equipment{{end}}" class="record-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="version" value="{{$f.Version}}">
+<fieldset>
+<legend>{{.L.T "equipment.basics"}}</legend>
+<div class="grid">
+<label>{{.L.T "field.asset_tag"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="asset_tag" value="{{$f.AssetTag}}" maxlength="40" required autocomplete="off"{{if err $e "asset_tag"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "equipment.asset_tag_help"}}</small>
+{{template "field-error" (.L.T (err $e "asset_tag"))}}
+</label>
+<label>{{.L.T "field.name"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="name" value="{{$f.Name}}" maxlength="200" required autocomplete="off"{{if err $e "name"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "name"))}}
+</label>
+</div>
+<div class="grid">
+<label>{{.L.T "field.category"}}
+<select name="category_id"{{if err $e "category_id"}} aria-invalid="true"{{end}}>
+<option value="">{{.L.T "equipment.no_category"}}</option>
+{{range $f.Categories}}<option value="{{.ID}}"{{if eq .ID $f.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+{{template "field-error" (.L.T (err $e "category_id"))}}
+</label>
+<label>{{.L.T "field.serial_number"}}
+<input type="text" name="serial_number" value="{{$f.SerialNumber}}" maxlength="200" autocomplete="off"{{if err $e "serial_number"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "serial_number"))}}
+</label>
+</div>
+<label>{{.L.T "field.description"}}
+<textarea name="description" rows="2" maxlength="2000"{{if err $e "description"}} aria-invalid="true"{{end}}>{{$f.Description}}</textarea>
+{{template "field-error" (.L.T (err $e "description"))}}
+</label>
+</fieldset>
+<fieldset>
+<legend>{{.L.T "equipment.state"}}</legend>
+<div class="grid">
+<label>{{.L.T "field.condition"}}
+<select name="condition"{{if err $e "condition"}} aria-invalid="true"{{end}}>
+{{range conditions}}<option value="{{str .}}"{{if eq (str .) $f.Condition}} selected{{end}}>{{$.L.Condition .}}</option>{{end}}
+</select>
+</label>
+<label>{{.L.T "field.status"}}
+<select name="status"{{if err $e "status"}} aria-invalid="true"{{end}}>
+{{range statuses}}<option value="{{str .}}"{{if eq (str .) $f.Status}} selected{{end}}>{{$.L.ItemStatus .}}</option>{{end}}
+</select>
+<small>{{.L.T "equipment.status_help"}}</small>
+</label>
+</div>
+<label>{{.L.T "field.location"}}
+<input type="text" name="location" value="{{$f.Location}}" maxlength="200"{{if err $e "location"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "location"))}}
+</label>
+<label>{{.L.T "field.notes"}}
+<textarea name="notes" rows="3" maxlength="2000"{{if err $e "notes"}} aria-invalid="true"{{end}}>{{$f.Notes}}</textarea>
+<small>{{.L.T "equipment.notes_help"}}</small>
+{{template "field-error" (.L.T (err $e "notes"))}}
+</label>
+<label>{{.L.T "field.external_ref"}}
+<input type="text" name="external_ref" value="{{$f.ExternalRef}}" maxlength="200"{{if err $e "external_ref"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "equipment.external_ref_help"}}</small>
+{{template "field-error" (.L.T (err $e "external_ref"))}}
+</label>
+</fieldset>
+<div class="form-actions">
+<button type="submit">{{.L.T "common.save"}}</button>
+<a href="{{if $f.ID}}/equipment/{{$f.ID}}{{else}}/equipment{{end}}" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>
+</div>
+</form>
+{{end}}

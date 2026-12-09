@@ -1,0 +1,34 @@
+{{define "content"}}
+{{$f := .Data}}
+{{$e := $f.Errors}}
+<nav aria-label="breadcrumb"><ul><li><a href="/categories">{{.L.T "nav.categories"}}</a></li><li>{{.Title}}</li></ul></nav>
+<h1>{{.Title}}</h1>
+<form method="post" action="{{if $f.ID}}/categories/{{$f.ID}}{{else}}/categories{{end}}" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "field.name"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="name" value="{{$f.Name}}" maxlength="100" required{{if err $e "name"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "name"))}}
+</label>
+<label>{{.L.T "field.description"}}
+<textarea name="description" rows="2" maxlength="500"{{if err $e "description"}} aria-invalid="true"{{end}}>{{$f.Description}}</textarea>
+{{template "field-error" (.L.T (err $e "description"))}}
+</label>
+<label>{{.L.T "field.loan_days"}}
+<input type="number" name="loan_days" value="{{$f.LoanDays}}" min="1" max="365" step="1" inputmode="numeric"{{if err $e "loan_days"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "category.loan_days_help"}}</small>
+{{template "field-error" (.L.T (err $e "loan_days"))}}
+</label>
+<div class="form-actions">
+<button type="submit">{{.L.T "common.save"}}</button>
+<a href="/categories" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>
+</div>
+</form>
+{{if $f.ID}}
+<hr>
+<form method="post" action="/categories/{{$f.ID}}/delete" data-confirm="{{.L.T "category.delete_confirm"}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p class="muted">{{.L.T "category.delete_help"}}</p>
+<button type="submit" class="danger outline">{{.L.T "category.delete"}}</button>
+</form>
+{{end}}
+{{end}}

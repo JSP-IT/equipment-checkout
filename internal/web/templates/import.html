@@ -1,0 +1,72 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li>{{.L.T "import.title"}}</li></ul></nav>
+<h1>{{.L.T "import.title"}}</h1>
+{{with $d.Done}}
+<p class="flash flash-ok" role="status">{{$.L.T "import.done" .Created .Updated .Unchanged}}{{if .Categories}} {{$.L.T "import.done_categories" .Categories}}{{end}}</p>
+<p><a href="{{if eq $d.Kind "borrowers"}}/borrowers{{else}}/equipment{{end}}" role="button">{{if eq $d.Kind "borrowers"}}{{$.L.T "nav.borrowers"}}{{else}}{{$.L.T "nav.equipment"}}{{end}}</a></p>
+{{end}}
+{{with $d.FileError}}<p class="flash flash-error" role="alert">{{.}}</p>{{end}}
+
+{{if $d.Rows}}
+<section>
+<h2>{{.L.T "import.preview"}}</h2>
+<p>{{.L.T "import.summary" $d.Creates $d.Updates $d.Invalid}}</p>
+{{with $d.Categories}}<p class="flash flash-info">{{$.L.T "import.new_categories"}} {{range $i, $c := .}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+{{with $d.Unknown}}<p class="muted">{{$.L.T "import.ignored_columns"}} {{range $i, $c := .}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+<div class="overflow-auto">
+<table class="compact striped">
+<thead><tr><th scope="col">{{.L.T "import.line"}}</th><th scope="col">{{.L.T "import.record"}}</th><th scope="col">{{.L.T "import.action"}}</th></tr></thead>
+<tbody>
+{{range $d.Rows}}
+<tr>
+<td>{{.Line}}</td>
+<td>{{.Label}}</td>
+<td>{{if eq .Action "error"}}<span class="badge tone-danger">{{$.L.T "import.action.error"}}</span>{{range .Errors}}<br><small>{{.}}</small>{{end}}{{else if eq .Action "update"}}<span class="badge tone-info">{{$.L.T "import.action.update"}}</span>{{else}}<span class="badge tone-good">{{$.L.T "import.action.create"}}</span>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{if $d.CSV}}
+<form method="post" action="/import">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="kind" value="{{$d.Kind}}">
+<input type="hidden" name="step" value="apply">
+<input type="hidden" name="csv" value="{{$d.CSV}}">
+<div class="form-actions">
+<button type="submit">{{.L.T "import.apply"}}</button>
+<a href="/import?kind={{$d.Kind}}" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>
+</div>
+</form>
+{{else}}
+<p>{{.L.T "import.fix_and_retry"}}</p>
+{{end}}
+</section>
+<hr>
+{{end}}
+
+<section>
+<h2>{{.L.T "import.upload"}}</h2>
+<p class="muted">{{.L.T "import.help"}}</p>
+<form method="post" action="/import" enctype="multipart/form-data" class="narrow-form">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="step" value="preview">
+<fieldset>
+<legend>{{.L.T "import.kind"}}</legend>
+{{range $d.Kinds}}<label class="check"><input type="radio" name="kind" value="{{.}}"{{if eq . $d.Kind}} checked{{end}}> {{$.L.T (printf "import.kind.%s" .)}}</label>{{end}}
+</fieldset>
+<label>{{.L.T "import.file"}}
+<input type="file" name="file" accept=".csv,text/csv" required>
+</label>
+<button type="submit">{{.L.T "import.check"}}</button>
+</form>
+<h3>{{.L.T "import.columns"}}</h3>
+<dl class="details">
+<dt>{{.L.T "import.kind.equipment"}}</dt><dd>{{.L.T "import.columns.equipment"}}</dd>
+<dt>{{.L.T "import.kind.borrowers"}}</dt><dd>{{.L.T "import.columns.borrowers"}}</dd>
+</dl>
+<p class="muted">{{.L.T "import.matching"}}</p>
+<p class="muted">{{.L.T "import.export_hint"}} <a href="/export/equipment.csv" download>{{.L.T "import.kind.equipment"}}</a> · <a href="/export/borrowers.csv" download>{{.L.T "import.kind.borrowers"}}</a></p>
+</section>
+{{end}}

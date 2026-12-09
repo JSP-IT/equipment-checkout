@@ -250,39 +250,44 @@ func nullText(s string) any {
 func (s *Store) UpdateEquipment(ctx context.Context, id string, version int, in EquipmentInput, a Actor) (Equipment, error) {
 	in = normalizeEquipment(in)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		old, err := scanEquipment(tx.QueryRowContext(ctx, equipmentSelect+" WHERE e.id = ?", id))
-		if err != nil {
-			return err
-		}
-		if version > 0 && old.Version != version {
-			return ErrConflict
-		}
-		details := changed("asset_tag", old.AssetTag, in.AssetTag, "name", old.Name, in.Name, "category", old.CategoryID, in.CategoryID,
-			"description", old.Description, in.Description, "serial_number", old.SerialNumber, in.SerialNumber,
-			"location", old.Location, in.Location, "condition", string(old.Condition), string(in.Condition),
-			"status", string(old.Status), string(in.Status), "notes", old.Notes, in.Notes, "external_ref", old.ExternalRef, in.ExternalRef)
-		if details == "" {
-			return nil // nothing changed
-		}
-		now := s.nowText()
-		if _, err := tx.ExecContext(ctx, `UPDATE equipment SET asset_tag = ?, name = ?, category_id = ?, description = ?, serial_number = ?,
-			location = ?, condition = ?, status = ?, notes = ?, external_ref = ?, version = version + 1, updated_at = ?, updated_by = ?
-			WHERE id = ?`, in.AssetTag, in.Name, nullText(in.CategoryID), in.Description, in.SerialNumber, in.Location, in.Condition,
-			in.Status, in.Notes, in.ExternalRef, now, a.userID(), id); err != nil {
-			return err
-		}
-		if old.Status != in.Status {
-			details += "; status " + string(old.Status) + " → " + string(in.Status)
-		}
-		if old.Condition != in.Condition {
-			details += "; condition " + string(old.Condition) + " → " + string(in.Condition)
-		}
-		return audit(ctx, tx, now, a, AuditEquipmentUpdated, id, details, old.Demo)
+		_, err := updateEquipment(ctx, tx, id, version, in, s.nowText(), a)
+		return err
 	})
 	if err != nil {
 		return Equipment{}, uniqueErr(err, "asset_tag", ErrAssetTagTaken)
 	}
 	return s.EquipmentByID(ctx, id)
+}
+
+// updateEquipment changes an item inside a transaction and reports whether anything changed.
+func updateEquipment(ctx context.Context, tx *sql.Tx, id string, version int, in EquipmentInput, now string, a Actor) (bool, error) {
+	old, err := scanEquipment(tx.QueryRowContext(ctx, equipmentSelect+" WHERE e.id = ?", id))
+	if err != nil {
+		return false, err
+	}
+	if version > 0 && old.Version != version {
+		return false, ErrConflict
+	}
+	details := changed("asset_tag", old.AssetTag, in.AssetTag, "name", old.Name, in.Name, "category", old.CategoryID, in.CategoryID,
+		"description", old.Description, in.Description, "serial_number", old.SerialNumber, in.SerialNumber,
+		"location", old.Location, in.Location, "condition", string(old.Condition), string(in.Condition),
+		"status", string(old.Status), string(in.Status), "notes", old.Notes, in.Notes, "external_ref", old.ExternalRef, in.ExternalRef)
+	if details == "" {
+		return false, nil // nothing changed
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE equipment SET asset_tag = ?, name = ?, category_id = ?, description = ?, serial_number = ?,
+		location = ?, condition = ?, status = ?, notes = ?, external_ref = ?, version = version + 1, updated_at = ?, updated_by = ?
+		WHERE id = ?`, in.AssetTag, in.Name, nullText(in.CategoryID), in.Description, in.SerialNumber, in.Location, in.Condition,
+		in.Status, in.Notes, in.ExternalRef, now, a.userID(), id); err != nil {
+		return false, err
+	}
+	if old.Status != in.Status {
+		details += "; status " + string(old.Status) + " → " + string(in.Status)
+	}
+	if old.Condition != in.Condition {
+		details += "; condition " + string(old.Condition) + " → " + string(in.Condition)
+	}
+	return true, audit(ctx, tx, now, a, AuditEquipmentUpdated, id, details, old.Demo)
 }
 
 // DeleteEquipment removes an item that has never been lent. Items with loans are retired instead, so that the

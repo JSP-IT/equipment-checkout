@@ -1,0 +1,151 @@
+package web
+
+import (
+	"crypto/subtle"
+	"errors"
+	"net/http"
+
+	"github.com/JSP-IT/equipment-checkout/internal/sso"
+	"github.com/JSP-IT/equipment-checkout/internal/store"
+)
+
+// authInfo tells the templates how people sign in.
+type authInfo struct {
+	SSO          bool   // single sign-on is configured
+	LocalLogin   bool   // password sign-in is available
+	ProviderName string // name on the single sign-on button, or ""
+	SuiteURL     string // link back to JSP-IT Business Suite, or ""
+}
+
+func (s *Server) authInfo() authInfo {
+	return authInfo{SSO: s.cfg.SSO != nil, LocalLogin: s.localLogin(), ProviderName: s.cfg.SSOProviderName,
+		SuiteURL: s.cfg.SuiteURL}
+}
+
+// localLogin tells whether password sign-in is on. It is always on without single sign-on.
+func (s *Server) localLogin() bool { return s.cfg.SSO == nil || !s.cfg.NoLocalLogin }
+
+func (s *Server) ssoCookieName() string { return s.hostCookie("eqc_sso") }
+
+// Short-lived cookies for the sign-in page: the browser was just signed out at the provider, or was just sent to
+// single sign-on automatically.
+const (
+	signedOutCookie = "eqc_signed_out"
+	ssoAutoCookie   = "eqc_sso_auto"
+)
+
+// hostCookie gives a cookie name the __Host- prefix when cookies are Secure.
+func (s *Server) hostCookie(name string) string {
+	if s.cfg.CookieSecure {
+		return "__Host-" + name
+	}
+	return name
+}
+
+// setFlagCookie sets a flag cookie for maxAge seconds, or removes it when maxAge is negative.
+func (s *Server) setFlagCookie(w http.ResponseWriter, name string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: s.hostCookie(name), Value: "1", Path: "/", MaxAge: maxAge, HttpOnly: true,
+		Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
+}
+
+// ssoLogin starts single sign-on: authorization code flow with PKCE.
+func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.SSO == nil {
+		http.NotFound(w, r)
+		return
+	}
+	p, ok := s.pending.Begin(safeNext(r.URL.Query().Get("next")))
+	if !ok {
+		s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
+		return
+	}
+	target, err := s.cfg.SSO.AuthCodeURL(r.Context(), p.State, p.Nonce, p.Verifier)
+	if err != nil {
+		s.log.Warn("single sign-on provider not reachable", "error", err)
+		s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
+		return
+	}
+	// The callback is a cross-site navigation from the provider, so this cookie must be SameSite=Lax.
+	http.SetCookie(w, &http.Cookie{Name: s.ssoCookieName(), Value: p.State, Path: "/", MaxAge: 600, HttpOnly: true,
+		Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// ssoCallback finishes single sign-on.
+func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.SSO == nil {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query()
+	c, cookieErr := r.Cookie(s.ssoCookieName())
+	http.SetCookie(w, &http.Cookie{Name: s.ssoCookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
+		Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
+	state := q.Get("state")
+	if cookieErr != nil || state == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
+		s.ssoError(w, r, http.StatusBadRequest, "sso.failed")
+		return
+	}
+	p, ok := s.pending.Finish(state)
+	if !ok {
+		s.ssoError(w, r, http.StatusBadRequest, "sso.failed")
+		return
+	}
+	if e := q.Get("error"); e != "" {
+		s.log.Info("single sign-on refused by the provider", "error", e)
+		s.ssoError(w, r, http.StatusBadRequest, "sso.failed")
+		return
+	}
+	claims, idToken, err := s.cfg.SSO.Exchange(r.Context(), q.Get("code"), p.Verifier, p.Nonce)
+	if err != nil {
+		if errors.Is(err, sso.ErrUnavailable) {
+			s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
+			return
+		}
+		s.log.Warn("single sign-on failed", "error", err)
+		s.ssoError(w, r, http.StatusBadRequest, "sso.failed")
+		return
+	}
+	user, status, key := s.linkIdentity(r, claims)
+	if key != "" {
+		s.ssoError(w, r, status, key)
+		return
+	}
+	token, err := s.store.CreateSessionWithIDToken(r.Context(), user.ID, idToken)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.store.RecordLogin(r.Context(), user.ID)
+	s.setSessionCookie(w, token, int(s.cfg.SessionMax.Seconds()))
+	http.Redirect(w, r, p.Next, http.StatusSeeOther)
+}
+
+// linkIdentity maps the claims to a local user. On failure it returns the status and message key to show.
+func (s *Server) linkIdentity(r *http.Request, claims sso.Claims) (store.User, int, string) {
+	role, ok := claims.Role()
+	if !ok {
+		return store.User{}, http.StatusForbidden, "sso.no_access"
+	}
+	if claims.Email == "" {
+		return store.User{}, http.StatusForbidden, "sso.no_email"
+	}
+	user, err := s.store.LinkIdentity(r.Context(), claims.Identity(role, s.anonymousLang(r)))
+	switch {
+	case errors.Is(err, store.ErrEmailUnverified), errors.Is(err, store.ErrEmailLinked), errors.Is(err, store.ErrDemoUser):
+		s.log.Warn("single sign-on could not be linked to a user", "error", err)
+		return store.User{}, http.StatusForbidden, "sso.email_conflict"
+	case err != nil:
+		s.log.Error("single sign-on linking failed", "error", err)
+		return store.User{}, http.StatusInternalServerError, "sso.failed"
+	case !user.Active:
+		return store.User{}, http.StatusForbidden, "sso.inactive"
+	}
+	return user, 0, ""
+}
+
+func (s *Server) ssoError(w http.ResponseWriter, r *http.Request, status int, key string) {
+	p := s.page(r, nil, "", "", nil)
+	p.Title, p.Data = p.L.T("sso.error_title"), p.L.T(key)
+	s.render(w, r, status, "error", p)
+}

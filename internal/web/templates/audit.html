@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li>{{.L.T "audit.title"}}</li></ul></nav>
+<h1>{{.L.T "audit.title"}}</h1>
+<p class="muted">{{.L.T "audit.intro"}}</p>
+<form method="get" action="/audit" class="filters three">
+<select name="entity" aria-label="{{.L.T "audit.entity"}}">
+<option value="">{{.L.T "audit.all"}}</option>
+{{range auditEntities}}<option value="{{.}}"{{if eq . $d.Entity}} selected{{end}}>{{$.L.T (printf "audit.entity.%s" .)}}</option>{{end}}
+</select>
+<button type="submit" class="secondary">{{.L.T "filter.apply"}}</button>
+</form>
+{{if $d.Events}}
+<div class="overflow-auto">
+<table class="compact striped">
+<thead><tr><th scope="col">{{.L.T "audit.time"}}</th><th scope="col">{{.L.T "audit.actor"}}</th><th scope="col">{{.L.T "audit.action"}}</th><th scope="col">{{.L.T "audit.details"}}</th></tr></thead>
+<tbody>
+{{range $d.Events}}
+<tr>
+<td>{{$.L.DateTime .At $d.Loc}}</td>
+<td>{{.Actor}}</td>
+<td>{{with auditLink .}}<a href="{{.}}">{{end}}{{$.L.T (printf "audit.%s" .Action)}}{{with auditLink .}}</a>{{end}}</td>
+<td class="wrap"><small>{{.Details}}</small></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{if $d.Before}}<p><a href="/audit?before={{$d.Before}}{{with $d.Entity}}&amp;entity={{.}}{{end}}" role="button" class="secondary outline">{{.L.T "audit.older"}}</a></p>{{end}}
+{{else}}
+<p class="empty-line">{{.L.T "audit.none"}}</p>
+{{end}}
+{{end}}

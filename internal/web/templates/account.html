@@ -1,0 +1,35 @@
+{{define "content"}}
+<h1>{{.L.T "account.title"}}</h1>
+<p class="muted">{{.User.Name}} · {{.User.Email}} · {{.L.Role (printf "%s" .User.Role)}}</p>
+<div class="grid-2">
+<section>
+<h2>{{.L.T "field.language"}}</h2>
+<form method="post" action="/account/language">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset>
+{{range .Data.Languages}}<label class="check"><input type="radio" name="lang" value="{{.}}"{{if eq . $.User.Language}} checked{{end}}> {{$.L.T (printf "lang.%s" .)}}</label>{{end}}
+</fieldset>
+<small class="block">{{.L.T "account.language_help"}}</small>
+<button type="submit">{{.L.T "common.save"}}</button>
+</form>
+</section>
+{{if and .Auth.LocalLogin .User.HasPassword}}
+<section>
+<h2>{{.L.T "account.change_password"}}</h2>
+<form method="post" action="/account/password" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="text" name="username" value="{{.User.Email}}" autocomplete="username" hidden>
+<label>{{.L.T "account.current_password"}}<input type="password" name="current" autocomplete="current-password" maxlength="800" required></label>
+<label>{{.L.T "account.new_password"}}<input type="password" name="new" autocomplete="new-password" minlength="10" maxlength="200" required><small>{{.L.T "user.password_help"}}</small></label>
+<label>{{.L.T "account.confirm_password"}}<input type="password" name="confirm" autocomplete="new-password" maxlength="200" required></label>
+<button type="submit">{{.L.T "account.change_password"}}</button>
+</form>
+</section>
+{{else if .User.SingleSignOn}}
+<section>
+<h2>{{.L.T "account.sign_in"}}</h2>
+<p>{{.L.T "account.sso_note"}}</p>
+</section>
+{{end}}
+</div>
+{{end}}

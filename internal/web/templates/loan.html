@@ -1,0 +1,69 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$l := $d.Loan}}
+{{$st := $l.State .Today}}
+<nav aria-label="breadcrumb"><ul><li><a href="/loans">{{.L.T "nav.loans"}}</a></li><li>{{$l.AssetTag}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1>{{.L.T "loan.title" $l.EquipmentName}}</h1>
+<p>{{template "badge" (stateBadge .L $st)}} <span class="muted">{{.L.DueText $l.DueDate $l.Returned .Today}}</span>{{if $l.Demo}} {{template "demo-tag" .L}}{{end}}</p>
+</div>
+</div>
+<div class="grid-main">
+<section>
+<dl class="details">
+<dt>{{.L.T "field.equipment"}}</dt><dd><a href="/equipment/{{$l.EquipmentID}}"><strong>{{$l.AssetTag}}</strong> {{$l.EquipmentName}}</a></dd>
+<dt>{{.L.T "field.borrower"}}</dt><dd><a href="/borrowers/{{$l.BorrowerID}}">{{$l.BorrowerName}}</a>{{with $l.BorrowerReference}} <span class="muted">{{.}}</span>{{end}}</dd>
+<dt>{{.L.T "field.checked_out"}}</dt><dd>{{.L.DateTime $l.CheckedOutAt .Loc}}{{with $l.CheckedOutBy}} · {{.}}{{end}}</dd>
+<dt>{{.L.T "field.due_date"}}</dt><dd>{{.L.Date $l.DueDate}}</dd>
+{{if $l.Returned}}
+<dt>{{.L.T "field.returned"}}</dt><dd>{{.L.DateTime $l.ReturnedAt .Loc}}{{with $l.ReturnedBy}} · {{.}}{{end}}</dd>
+{{with $l.ReturnCondition}}<dt>{{$.L.T "loan.return_condition"}}</dt><dd>{{template "badge" (conditionBadge $.L .)}}</dd>{{end}}
+{{end}}
+{{with $l.CheckoutNote}}<dt>{{$.L.T "field.checkout_note"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+{{with $l.ReturnNote}}<dt>{{$.L.T "field.return_note"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+{{with $l.ExternalRef}}<dt>{{$.L.T "field.external_ref"}}</dt><dd class="wrap">{{.}}</dd>{{end}}
+</dl>
+
+<h2>{{.L.T "loan.reminders"}}</h2>
+{{if $d.Deliveries}}
+<table class="compact striped">
+<thead><tr><th scope="col">{{.L.T "loan.reminder_step"}}</th><th scope="col">{{.L.T "field.due_date"}}</th><th scope="col">{{.L.T "loan.reminder_status"}}</th><th scope="col">{{.L.T "field.updated"}}</th></tr></thead>
+<tbody>
+{{range $d.Deliveries}}
+<tr><td>{{$.L.Step .Step}}</td><td>{{$.L.Date .DueDate}}</td><td>{{$.L.T (printf "delivery.%s" .Status)}}</td><td>{{$.L.DateTime .UpdatedAt $.Loc}}</td></tr>
+{{end}}
+</tbody>
+</table>
+<p class="muted"><small>{{.L.T "loan.reminders_privacy"}}</small></p>
+{{else}}
+<p class="muted">{{.L.T "loan.no_reminders"}}</p>
+{{end}}
+
+{{if $d.Audit}}
+<h2>{{.L.T "audit.title"}}</h2>
+{{template "audit-list" (audit . $d.Audit)}}
+{{end}}
+</section>
+<aside>
+{{if and (not $l.Returned) .CanLend}}
+<section class="panel" id="return">
+<h2>{{.L.T "loan.return"}}</h2>
+{{template "return-form" (returnArgs . $l.ID $d.Return "")}}
+</section>
+<section class="panel" id="extend">
+<h2>{{.L.T "loan.extend"}}</h2>
+{{$f := $d.Extend}}
+<form method="post" action="/loans/{{$l.ID}}/extend" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "loan.new_due_date"}}
+<input type="date" name="due_date" value="{{$f.DueDate}}" min="{{.Today}}" required{{if err $f.Errors "due_date"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $f.Errors "due_date"))}}
+</label>
+<button type="submit" class="secondary">{{.L.T "loan.extend"}}</button>
+</form>
+</section>
+{{end}}
+</aside>
+</div>
+{{end}}

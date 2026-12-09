@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+<h1>{{.L.T "nav.loans"}}</h1>
+{{if .CanExportPersonalData}}<div class="actions"><a href="/export/loans.csv?{{$d.Query}}" role="button" class="secondary outline" download>{{.L.T "export.csv"}}</a></div>{{end}}
+</div>
+<form method="get" action="/loans" class="filters three" role="search" hx-get="/loans" hx-target="#results" hx-trigger="input changed delay:300ms from:input[type=search], change from:select" hx-push-url="true">
+<input type="search" name="q" value="{{$d.Q}}" placeholder="{{.L.T "loan.search"}}" aria-label="{{.L.T "loan.search"}}" maxlength="200">
+<select name="state" aria-label="{{.L.T "field.state"}}">
+{{range loanStates}}<option value="{{str .}}"{{if eq . $d.State}} selected{{end}}>{{if eq (str .) "open"}}{{$.L.T "filter.out_now"}}{{else}}{{$.L.State .}}{{end}}</option>{{end}}
+<option value="all"{{if eq (str $d.State) ""}} selected{{end}}>{{.L.T "filter.all_loans"}}</option>
+</select>
+<button type="submit" class="secondary">{{.L.T "filter.apply"}}</button>
+</form>
+{{block "results" .}}
+<div id="results">
+{{$d := .Data}}
+<p class="list-meta"><span>{{.L.N "loan.count" (len $d.Loans)}}{{if $d.Capped}} · {{.L.T "loan.capped"}}{{end}}</span></p>
+{{if $d.Loans}}
+{{template "loan-table" (loans . $d.Loans "both")}}
+{{else}}
+<p class="empty-line">{{.L.T "loan.none"}}</p>
+{{end}}
+</div>
+{{end}}
+{{end}}

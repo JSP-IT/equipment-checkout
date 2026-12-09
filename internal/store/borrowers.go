@@ -153,29 +153,34 @@ func insertBorrower(ctx context.Context, tx *sql.Tx, id string, in BorrowerInput
 func (s *Store) UpdateBorrower(ctx context.Context, id string, in BorrowerInput, a Actor) (Borrower, error) {
 	in = normalizeBorrower(in)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		old, err := scanBorrower(tx.QueryRowContext(ctx, borrowerSelect+" WHERE b.id = ?", id))
-		if err != nil {
-			return err
-		}
-		if old.Anonymized {
-			return ErrNotFound
-		}
-		details := changed("name", old.Name, in.Name, "reference", old.Reference, in.Reference, "group", old.Group, in.Group,
-			"email", old.Email, in.Email, "notes", old.Notes, in.Notes, "active", old.Active, in.Active)
-		if details == "" {
-			return nil
-		}
-		now := s.nowText()
-		if _, err := tx.ExecContext(ctx, `UPDATE borrowers SET name = ?, reference = ?, grp = ?, email = ?, notes = ?, active = ?, updated_at = ?
-			WHERE id = ?`, in.Name, in.Reference, in.Group, in.Email, in.Notes, in.Active, now, id); err != nil {
-			return err
-		}
-		return audit(ctx, tx, now, a, AuditBorrowerUpdated, id, details, old.Demo)
+		_, err := updateBorrower(ctx, tx, id, in, s.nowText(), a)
+		return err
 	})
 	if err != nil {
 		return Borrower{}, uniqueErr(err, "reference", ErrReferenceTaken)
 	}
 	return s.BorrowerByID(ctx, id)
+}
+
+// updateBorrower changes a borrower inside a transaction and reports whether anything changed.
+func updateBorrower(ctx context.Context, tx *sql.Tx, id string, in BorrowerInput, now string, a Actor) (bool, error) {
+	old, err := scanBorrower(tx.QueryRowContext(ctx, borrowerSelect+" WHERE b.id = ?", id))
+	if err != nil {
+		return false, err
+	}
+	if old.Anonymized {
+		return false, ErrNotFound
+	}
+	details := changed("name", old.Name, in.Name, "reference", old.Reference, in.Reference, "group", old.Group, in.Group,
+		"email", old.Email, in.Email, "notes", old.Notes, in.Notes, "active", old.Active, in.Active)
+	if details == "" {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE borrowers SET name = ?, reference = ?, grp = ?, email = ?, notes = ?, active = ?, updated_at = ?
+		WHERE id = ?`, in.Name, in.Reference, in.Group, in.Email, in.Notes, in.Active, now, id); err != nil {
+		return false, err
+	}
+	return true, audit(ctx, tx, now, a, AuditBorrowerUpdated, id, details, old.Demo)
 }
 
 // AnonymizeBorrower removes a borrower's personal data and keeps the record, so that the lending history stays

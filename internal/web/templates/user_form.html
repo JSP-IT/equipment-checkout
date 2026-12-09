@@ -1,0 +1,59 @@
+{{define "content"}}
+{{$f := .Data}}
+{{$e := $f.Errors}}
+<nav aria-label="breadcrumb"><ul><li><a href="/users">{{.L.T "nav.users"}}</a></li><li>{{.Title}}</li></ul></nav>
+<h1>{{.Title}}</h1>
+<form method="post" action="{{if $f.ID}}/users/{{$f.ID}}{{else}}/users{{end}}" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "field.name"}} <span class="req" aria-hidden="true">*</span>
+<input type="text" name="name" value="{{$f.Name}}" maxlength="100" required autocomplete="off"{{if err $e "name"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "name"))}}
+</label>
+<label>{{.L.T "field.email"}} <span class="req" aria-hidden="true">*</span>
+<input type="email" name="email" value="{{$f.Email}}" maxlength="254" required autocomplete="off"{{if err $e "email"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "user.email_help"}}</small>
+{{template "field-error" (.L.T (err $e "email"))}}
+</label>
+<div class="grid">
+<label>{{.L.T "field.role"}}
+<select name="role"{{if err $e "role"}} aria-invalid="true"{{end}}>
+{{range $f.Roles}}<option value="{{.}}"{{if eq (printf "%s" .) $f.Role}} selected{{end}}>{{$.L.Role (printf "%s" .)}}</option>{{end}}
+</select>
+{{if and $f.SSOUser .Auth.SSO}}<small>{{.L.T "user.role_sso_help"}}</small>{{end}}
+{{template "field-error" (.L.T (err $e "role"))}}
+</label>
+<label>{{.L.T "field.language"}}
+<select name="language"{{if err $e "language"}} aria-invalid="true"{{end}}>
+{{range $f.Languages}}<option value="{{.}}"{{if eq . $f.Language}} selected{{end}}>{{$.L.T (printf "lang.%s" .)}}</option>{{end}}
+</select>
+</label>
+</div>
+{{if $f.ID}}
+<label class="check"><input type="checkbox" name="active" role="switch"{{if $f.Active}} checked{{end}}> {{.L.T "user.active"}}</label>
+<small class="block">{{.L.T "user.active_help"}}</small>
+{{else}}
+<label>{{.L.T "user.initial_password"}} <span class="req" aria-hidden="true">*</span>
+<input type="password" name="password" minlength="10" maxlength="200" required autocomplete="new-password"{{if err $e "password"}} aria-invalid="true"{{end}}>
+<small>{{.L.T "user.password_help"}}</small>
+{{template "field-error" (.L.T (err $e "password"))}}
+</label>
+{{end}}
+<div class="form-actions">
+<button type="submit">{{.L.T "common.save"}}</button>
+<a href="/users" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>
+</div>
+</form>
+{{if and $f.ID .Auth.LocalLogin}}
+<hr>
+<h2>{{.L.T "user.set_password"}}</h2>
+<form method="post" action="/users/{{$f.ID}}/password" class="narrow-form" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>{{.L.T "account.new_password"}}
+<input type="password" name="password" minlength="10" maxlength="200" required autocomplete="new-password"{{if err $e "password"}} aria-invalid="true"{{end}}>
+<small>{{if $f.Self}}{{.L.T "user.password_self_help"}}{{else}}{{.L.T "user.password_reset_help"}}{{end}}</small>
+{{template "field-error" (.L.T (err $e "password"))}}
+</label>
+<button type="submit" class="secondary">{{.L.T "user.set_password"}}</button>
+</form>
+{{end}}
+{{end}}
