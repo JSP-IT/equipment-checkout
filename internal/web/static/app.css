@@ -14,7 +14,8 @@
   --pico-font-size: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Screen only, like Pico's own dark theme: printed pages keep the light colours. */
+@media only screen and (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --eqc-danger: #ff9aa8;
     --eqc-danger-bg: #4a1720;
