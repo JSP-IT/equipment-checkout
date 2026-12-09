@@ -1,0 +1,9 @@
+# Local databases and builds (rooted, so that no real folder such as docs/ or a Data/ path is hidden)
+/data/
+*.db
+*.db-shm
+*.db-wal
+/dist/
+/equipment-checkout
+/equipment-checkout.exe
+node_modules/
