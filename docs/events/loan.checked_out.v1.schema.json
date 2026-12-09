@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/equipment-checkout/blob/main/docs/events/loan.checked_out.v1.schema.json",
+  "title": "fi.jsp-it.equipment-checkout.loan.checked_out.v1",
+  "description": "An item was checked out. A CloudEvents 1.0 event in the structured JSON format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time",
+    "subject",
+    "datacontenttype",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The event ID: the same for every endpoint that gets the event."
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^urn:jsp-it:equipment-checkout:[0-9a-f-]{36}$",
+      "description": "urn:jsp-it:equipment-checkout:<installation id>"
+    },
+    "type": {
+      "const": "fi.jsp-it.equipment-checkout.loan.checked_out.v1"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When it happened, in UTC."
+    },
+    "subject": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The loan ID."
+    },
+    "datacontenttype": {
+      "const": "application/json"
+    },
+    "data": {
+      "$ref": "#/$defs/loan"
+    }
+  },
+  "$defs": {
+    "loan": {
+      "type": "object",
+      "description": "A loan, as GET /api/v1/loans/{id} answers it. The borrower is named only by ID.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "equipment",
+        "borrower",
+        "checkedOutAt",
+        "dueDate",
+        "returnedAt",
+        "state",
+        "daysOverdue",
+        "returnCondition",
+        "externalRef"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "equipment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "assetTag",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "assetTag": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "borrower": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "checkedOutAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "returnedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "due_soon",
+            "due_today",
+            "overdue",
+            "returned"
+          ]
+        },
+        "daysOverdue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returnCondition": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "new",
+                "good",
+                "fair",
+                "poor",
+                "damaged"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "externalRef": {
+          "type": "string",
+          "description": "A reference of another system, such as a booking ID."
+        }
+      }
+    }
+  }
+}

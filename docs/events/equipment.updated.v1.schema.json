@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/equipment-checkout/blob/main/docs/events/equipment.updated.v1.schema.json",
+  "title": "fi.jsp-it.equipment-checkout.equipment.updated.v1",
+  "description": "An item was changed. The data is the item after the change. A CloudEvents 1.0 event in the structured JSON format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time",
+    "subject",
+    "datacontenttype",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The event ID: the same for every endpoint that gets the event."
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^urn:jsp-it:equipment-checkout:[0-9a-f-]{36}$",
+      "description": "urn:jsp-it:equipment-checkout:<installation id>"
+    },
+    "type": {
+      "const": "fi.jsp-it.equipment-checkout.equipment.updated.v1"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When it happened, in UTC."
+    },
+    "subject": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The equipment ID."
+    },
+    "datacontenttype": {
+      "const": "application/json"
+    },
+    "data": {
+      "$ref": "#/$defs/equipment"
+    }
+  },
+  "$defs": {
+    "equipment": {
+      "type": "object",
+      "description": "An item, as GET /api/v1/equipment/{id} answers it.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "assetTag",
+        "name",
+        "category",
+        "description",
+        "serialNumber",
+        "location",
+        "condition",
+        "status",
+        "availability",
+        "externalRef",
+        "currentLoanId",
+        "dueDate",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "assetTag": {
+          "type": "string",
+          "description": "The label on the item, unique without regard to case."
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "serialNumber": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string",
+          "enum": [
+            "new",
+            "good",
+            "fair",
+            "poor",
+            "damaged"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "maintenance",
+            "retired"
+          ]
+        },
+        "availability": {
+          "type": "string",
+          "enum": [
+            "available",
+            "on_loan",
+            "maintenance",
+            "retired"
+          ]
+        },
+        "externalRef": {
+          "type": "string",
+          "description": "A reference of another system, such as an inventory ID."
+        },
+        "currentLoanId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "dueDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The open loan's due date."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}
