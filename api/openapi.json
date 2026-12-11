@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Equipment Checkout API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Equipment, availability and loans of an equipment lending register.",
-    "description": "The versioned API of Equipment Checkout, for other systems such as an inventory or a resource booking app. Records have stable UUIDs. Lists are paged in ID order: pass the nextAfter of a page as after to get the next one. Errors are RFC 9457 problem details with a machine-readable code. Writes accept an Idempotency-Key header. See docs/api.md for a guide.",
+    "description": "The versioned API of Equipment Checkout, for other systems such as an inventory or a resource booking app. It follows the JSP-IT interoperability standard 1.0.0. Records have stable UUIDs. Lists are paged in ID order: pass the nextCursor of a page as cursor to get the next one. Errors are RFC 9457 problem details with a stable error code (error) and a message in the language of Accept-Language (fi or en, English by default). Request fields the API does not know are ignored. Writes accept an Idempotency-Key header. Items carry their version as an ETag and accept If-Match. See docs/api.md for a guide.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -44,6 +44,7 @@
         "tags": ["meta"],
         "operationId": "getOpenAPI",
         "summary": "This document",
+        "description": "The OpenAPI 3.1 description of this API. Needs no token.",
         "security": [],
         "responses": {
           "200": {
@@ -60,6 +61,9 @@
       }
     },
     "/equipment": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
       "get": {
         "tags": ["equipment"],
         "operationId": "listEquipment",
@@ -67,6 +71,7 @@
         "description": "All items, retired ones included, in ID order. Needs read access.",
         "parameters": [
           { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" },
           { "$ref": "#/components/parameters/After" },
           {
             "name": "q",
@@ -77,11 +82,13 @@
           {
             "name": "categoryId",
             "in": "query",
+            "description": "Only the items of this category.",
             "schema": { "type": "string", "format": "uuid" }
           },
           {
             "name": "availability",
             "in": "query",
+            "description": "Only the items that are available, on loan, in maintenance or retired.",
             "schema": { "$ref": "#/components/schemas/Availability" }
           },
           {
@@ -102,7 +109,10 @@
             "description": "A page of items.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/EquipmentPage" }
+                "schema": { "$ref": "#/components/schemas/EquipmentPage" },
+                "examples": {
+                  "page": { "$ref": "#/components/examples/EquipmentPage" }
+                }
               }
             }
           },
@@ -120,6 +130,7 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The new item: an asset tag and a name at least.",
           "required": true,
           "content": {
             "application/json": {
@@ -128,6 +139,19 @@
                   { "$ref": "#/components/schemas/EquipmentInput" },
                   { "required": ["assetTag", "name"] }
                 ]
+              },
+              "examples": {
+                "item": {
+                  "summary": "A laptop",
+                  "value": {
+                    "assetTag": "LAP-0043",
+                    "name": "Laptop, 14 inch",
+                    "categoryId": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+                    "serialNumber": "PF3XK7",
+                    "location": "Office, cabinet 2",
+                    "externalRef": "INV-1043"
+                  }
+                }
               }
             }
           }
@@ -135,9 +159,16 @@
         "responses": {
           "201": {
             "description": "The new item.",
+            "headers": {
+              "ETag": { "$ref": "#/components/headers/ETag" },
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Equipment" }
+                "schema": { "$ref": "#/components/schemas/Equipment" },
+                "examples": {
+                  "item": { "$ref": "#/components/examples/NewEquipment" }
+                }
               }
             }
           },
@@ -145,24 +176,33 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
     },
     "/equipment/{id}": {
       "parameters": [
-        { "$ref": "#/components/parameters/Id" }
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
       ],
       "get": {
         "tags": ["equipment"],
         "operationId": "getEquipment",
         "summary": "Get an item",
+        "description": "One item, with its version as the ETag. Needs read access.",
         "responses": {
           "200": {
             "description": "The item.",
+            "headers": {
+              "ETag": { "$ref": "#/components/headers/ETag" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Equipment" }
+                "schema": { "$ref": "#/components/schemas/Equipment" },
+                "examples": {
+                  "item": { "$ref": "#/components/examples/Equipment" }
+                }
               }
             }
           },
@@ -174,30 +214,39 @@
         "tags": ["equipment"],
         "operationId": "updateEquipment",
         "summary": "Change an item",
-        "description": "Fields left out keep their values. Give the version you read, in If-Match or in the body, to refuse the change when someone else has changed the item since (412). Needs manage access.",
+        "description": "Fields left out keep their values. Give the version you read, in If-Match (the ETag) or in the body, to refuse the change when someone else has changed the item since (412 version_mismatch). Needs manage access.",
         "parameters": [
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "The item's version, such as \"3\".",
-            "schema": { "type": "string" }
-          },
+          { "$ref": "#/components/parameters/IfMatch" },
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The fields to change.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/EquipmentInput" }
+              "schema": { "$ref": "#/components/schemas/EquipmentInput" },
+              "examples": {
+                "move": {
+                  "summary": "Move the item",
+                  "value": { "location": "Office, cabinet 3" }
+                }
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "The changed item.",
+            "headers": {
+              "ETag": { "$ref": "#/components/headers/ETag" },
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Equipment" }
+                "schema": { "$ref": "#/components/schemas/Equipment" },
+                "examples": {
+                  "item": { "$ref": "#/components/examples/Equipment" }
+                }
               }
             }
           },
@@ -206,14 +255,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
-          "412": {
-            "description": "The item was changed after the version given (code version_mismatch).",
-            "content": {
-              "application/problem+json": {
-                "schema": { "$ref": "#/components/schemas/Problem" }
-              }
-            }
-          },
+          "412": { "$ref": "#/components/responses/PreconditionFailed" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       },
@@ -226,7 +269,12 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "responses": {
-          "204": { "description": "Deleted." },
+          "204": {
+            "description": "Deleted.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            }
+          },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
@@ -235,17 +283,26 @@
       }
     },
     "/availability": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
       "get": {
         "tags": ["equipment"],
         "operationId": "getAvailability",
         "summary": "Availability counts",
-        "description": "How many items are available, out, in maintenance and retired, and how many loans are overdue or due today.",
+        "description": "How many items are available, out, in maintenance and retired, and how many loans are overdue or due today. Needs read access.",
         "responses": {
           "200": {
             "description": "The counts.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AvailabilityCounts" }
+                "schema": { "$ref": "#/components/schemas/AvailabilityCounts" },
+                "examples": {
+                  "counts": {
+                    "summary": "A small register",
+                    "value": { "available": 41, "onLoan": 12, "maintenance": 2, "retired": 5, "overdue": 1, "dueToday": 3 }
+                  }
+                }
               }
             }
           },
@@ -254,22 +311,29 @@
       }
     },
     "/categories": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
       "get": {
         "tags": ["equipment"],
         "operationId": "listCategories",
         "summary": "List categories",
+        "description": "All categories, by name, on one page: nextCursor is always null. Needs read access.",
         "responses": {
           "200": {
             "description": "All categories, by name.",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": ["items"],
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": { "$ref": "#/components/schemas/Category" }
+                "schema": { "$ref": "#/components/schemas/CategoryPage" },
+                "examples": {
+                  "categories": {
+                    "summary": "Two categories",
+                    "value": {
+                      "items": [
+                        { "id": "4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09", "name": "Cameras", "description": "", "loanDays": null },
+                        { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Laptops", "description": "Portable computers", "loanDays": 14 }
+                      ],
+                      "nextCursor": null
                     }
                   }
                 }
@@ -281,6 +345,9 @@
       }
     },
     "/borrowers": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
       "get": {
         "tags": ["borrowers"],
         "operationId": "listBorrowers",
@@ -288,6 +355,7 @@
         "description": "Active borrowers in ID order; the API never shows email addresses or notes. Needs lend access.",
         "parameters": [
           { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" },
           { "$ref": "#/components/parameters/After" },
           {
             "name": "q",
@@ -298,6 +366,7 @@
           {
             "name": "includeInactive",
             "in": "query",
+            "description": "Also list the borrowers who are no longer active.",
             "schema": { "type": "boolean" }
           }
         ],
@@ -306,7 +375,19 @@
             "description": "A page of borrowers.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BorrowerPage" }
+                "schema": { "$ref": "#/components/schemas/BorrowerPage" },
+                "examples": {
+                  "lastPage": {
+                    "summary": "The last page",
+                    "value": {
+                      "items": [
+                        { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f", "name": "Sample Student", "reference": "S-1024", "group": "Media lab", "active": true, "openLoans": 1 }
+                      ],
+                      "nextCursor": null,
+                      "nextAfter": null
+                    }
+                  }
+                }
               }
             }
           },
@@ -324,19 +405,32 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The new borrower.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BorrowerInput" }
+              "schema": { "$ref": "#/components/schemas/BorrowerInput" },
+              "examples": {
+                "student": {
+                  "summary": "A student",
+                  "value": { "name": "Sample Student", "reference": "S-1024", "group": "Media lab", "email": "student@example.com" }
+                }
+              }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "The new borrower.",
+            "description": "The borrower added.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Borrower" }
+                "schema": { "$ref": "#/components/schemas/Borrower" },
+                "examples": {
+                  "borrower": { "$ref": "#/components/examples/NewBorrower" }
+                }
               }
             }
           },
@@ -344,24 +438,33 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
     },
     "/borrowers/{id}": {
       "parameters": [
-        { "$ref": "#/components/parameters/Id" }
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
       ],
       "get": {
         "tags": ["borrowers"],
         "operationId": "getBorrower",
         "summary": "Get a borrower",
+        "description": "One borrower, without the email address or notes. Needs lend access.",
         "responses": {
           "200": {
             "description": "The borrower.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Borrower" }
+                "schema": { "$ref": "#/components/schemas/Borrower" },
+                "examples": {
+                  "borrower": {
+                    "summary": "A borrower with a loan",
+                    "value": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f", "name": "Sample Student", "reference": "S-1024", "group": "Media lab", "active": true, "openLoans": 1 }
+                  }
+                }
               }
             }
           },
@@ -372,6 +475,9 @@
       }
     },
     "/loans": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
       "get": {
         "tags": ["loans"],
         "operationId": "listLoans",
@@ -379,20 +485,24 @@
         "description": "Open and returned loans in ID order. Needs read access.",
         "parameters": [
           { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" },
           { "$ref": "#/components/parameters/After" },
           {
             "name": "state",
             "in": "query",
+            "description": "Only the loans in this state.",
             "schema": { "$ref": "#/components/schemas/LoanState" }
           },
           {
             "name": "equipmentId",
             "in": "query",
+            "description": "Only the loans of this item.",
             "schema": { "type": "string", "format": "uuid" }
           },
           {
             "name": "borrowerId",
             "in": "query",
+            "description": "Only the loans of this borrower.",
             "schema": { "type": "string", "format": "uuid" }
           },
           {
@@ -407,7 +517,30 @@
             "description": "A page of loans.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/LoanPage" }
+                "schema": { "$ref": "#/components/schemas/LoanPage" },
+                "examples": {
+                  "page": {
+                    "summary": "A page with more to come",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                          "equipment": { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch" },
+                          "borrower": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f" },
+                          "checkedOutAt": "2026-12-11T09:30:00Z",
+                          "dueDate": "2026-12-18",
+                          "returnedAt": null,
+                          "state": "open",
+                          "daysOverdue": 0,
+                          "returnCondition": null,
+                          "externalRef": "BOOK-77"
+                        }
+                      ],
+                      "nextCursor": "NWU2ZjdhOGItOWMwZC00ZTFmLWEyYjMtYzRkNWU2ZjdhOGI5",
+                      "nextAfter": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+                    }
+                  }
+                }
               }
             }
           },
@@ -424,19 +557,44 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The item, the borrower and optionally the due date.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/CheckoutInput" }
+              "schema": { "$ref": "#/components/schemas/CheckoutInput" },
+              "examples": {
+                "byId": {
+                  "summary": "To a known borrower",
+                  "value": {
+                    "equipmentId": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11",
+                    "borrowerId": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f",
+                    "dueDate": "2026-12-18",
+                    "externalRef": "BOOK-77"
+                  }
+                },
+                "byReference": {
+                  "summary": "To a borrower found or added by reference",
+                  "value": {
+                    "equipmentId": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11",
+                    "borrower": { "name": "Sample Student", "reference": "S-1024", "group": "Media lab" }
+                  }
+                }
+              }
             }
           }
         },
         "responses": {
           "201": {
             "description": "The new loan.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Loan" }
+                "schema": { "$ref": "#/components/schemas/Loan" },
+                "examples": {
+                  "loan": { "$ref": "#/components/examples/Loan" }
+                }
               }
             }
           },
@@ -444,24 +602,30 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
     },
     "/loans/{id}": {
       "parameters": [
-        { "$ref": "#/components/parameters/Id" }
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
       ],
       "get": {
         "tags": ["loans"],
         "operationId": "getLoan",
         "summary": "Get a loan",
+        "description": "One loan. Needs read access.",
         "responses": {
           "200": {
             "description": "The loan.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Loan" }
+                "schema": { "$ref": "#/components/schemas/Loan" },
+                "examples": {
+                  "loan": { "$ref": "#/components/examples/Loan" }
+                }
               }
             }
           },
@@ -472,7 +636,8 @@
     },
     "/loans/{id}/return": {
       "parameters": [
-        { "$ref": "#/components/parameters/Id" }
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
       ],
       "post": {
         "tags": ["loans"],
@@ -483,19 +648,46 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The condition of the item and a note, both optional.",
           "required": false,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ReturnInput" }
+              "schema": { "$ref": "#/components/schemas/ReturnInput" },
+              "examples": {
+                "scratched": {
+                  "summary": "Returned with a scratch",
+                  "value": { "condition": "fair", "note": "Scratch on the lid" }
+                }
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "The returned loan.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Loan" }
+                "schema": { "$ref": "#/components/schemas/Loan" },
+                "examples": {
+                  "returned": {
+                    "summary": "A returned loan",
+                    "value": {
+                      "id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                      "equipment": { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch" },
+                      "borrower": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f" },
+                      "checkedOutAt": "2026-12-11T09:30:00Z",
+                      "dueDate": "2026-12-18",
+                      "returnedAt": "2026-12-17T14:05:00Z",
+                      "state": "returned",
+                      "daysOverdue": 0,
+                      "returnCondition": "fair",
+                      "externalRef": "BOOK-77"
+                    }
+                  }
+                }
               }
             }
           },
@@ -504,13 +696,15 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
     },
     "/loans/{id}/extend": {
       "parameters": [
-        { "$ref": "#/components/parameters/Id" }
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
       ],
       "post": {
         "tags": ["loans"],
@@ -521,19 +715,46 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The new due date.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ExtendInput" }
+              "schema": { "$ref": "#/components/schemas/ExtendInput" },
+              "examples": {
+                "week": {
+                  "summary": "A week more",
+                  "value": { "dueDate": "2026-12-25" }
+                }
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "The loan with its new due date.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Loan" }
+                "schema": { "$ref": "#/components/schemas/Loan" },
+                "examples": {
+                  "extended": {
+                    "summary": "An extended loan",
+                    "value": {
+                      "id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                      "equipment": { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch" },
+                      "borrower": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f" },
+                      "checkedOutAt": "2026-12-11T09:30:00Z",
+                      "dueDate": "2026-12-25",
+                      "returnedAt": null,
+                      "state": "open",
+                      "daysOverdue": 0,
+                      "returnCondition": null,
+                      "externalRef": "BOOK-77"
+                    }
+                  }
+                }
               }
             }
           },
@@ -542,6 +763,7 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
@@ -551,11 +773,32 @@
     "equipmentEvent": {
       "post": {
         "summary": "Equipment created, updated or deleted",
-        "description": "A CloudEvents 1.0 event (structured JSON) of type fi.jsp-it.equipment-checkout.equipment.created.v1, .updated.v1 or .deleted.v1, sent with the Standard Webhooks headers and signature. See docs/api.md and docs/events.",
+        "description": "A CloudEvents 1.0 event (structured JSON) of type fi.jsp-it.equipment-checkout.equipment.created.v1, .updated.v1 or .deleted.v1, sent over HTTPS with the Standard Webhooks headers and signature. See docs/api.md and docs/events.",
+        "parameters": [
+          { "$ref": "#/components/parameters/WebhookId" },
+          { "$ref": "#/components/parameters/WebhookTimestamp" },
+          { "$ref": "#/components/parameters/WebhookSignature" }
+        ],
         "requestBody": {
+          "description": "The equipment event.",
           "content": {
             "application/cloudevents+json": {
-              "schema": { "$ref": "#/components/schemas/EquipmentEvent" }
+              "schema": { "$ref": "#/components/schemas/EquipmentEvent" },
+              "examples": {
+                "deleted": {
+                  "summary": "An item was deleted",
+                  "value": {
+                    "specversion": "1.0",
+                    "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                    "source": "urn:jsp-it:equipment-checkout:0b9c8d7e-6f5a-4b3c-9d2e-1f0a9b8c7d6e",
+                    "type": "fi.jsp-it.equipment-checkout.equipment.deleted.v1",
+                    "time": "2026-12-11T10:00:00Z",
+                    "subject": "8f7e6d5c-4b3a-4c2d-9e1f-0a9b8c7d6e5f",
+                    "datacontenttype": "application/json",
+                    "data": { "id": "8f7e6d5c-4b3a-4c2d-9e1f-0a9b8c7d6e5f", "assetTag": "CAM-0007" }
+                  }
+                }
+              }
             }
           }
         },
@@ -567,11 +810,43 @@
     "loanEvent": {
       "post": {
         "summary": "Loan checked out, returned, extended or overdue",
-        "description": "A CloudEvents 1.0 event of type fi.jsp-it.equipment-checkout.loan.checked_out.v1, .returned.v1, .extended.v1 or .overdue.v1. See docs/events.",
+        "description": "A CloudEvents 1.0 event of type fi.jsp-it.equipment-checkout.loan.checked-out.v1, .returned.v1, .extended.v1 or .overdue.v1, sent like equipment events. See docs/events.",
+        "parameters": [
+          { "$ref": "#/components/parameters/WebhookId" },
+          { "$ref": "#/components/parameters/WebhookTimestamp" },
+          { "$ref": "#/components/parameters/WebhookSignature" }
+        ],
         "requestBody": {
+          "description": "The loan event.",
           "content": {
             "application/cloudevents+json": {
-              "schema": { "$ref": "#/components/schemas/LoanEvent" }
+              "schema": { "$ref": "#/components/schemas/LoanEvent" },
+              "examples": {
+                "checkedOut": {
+                  "summary": "An item was checked out",
+                  "value": {
+                    "specversion": "1.0",
+                    "id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+                    "source": "urn:jsp-it:equipment-checkout:0b9c8d7e-6f5a-4b3c-9d2e-1f0a9b8c7d6e",
+                    "type": "fi.jsp-it.equipment-checkout.loan.checked-out.v1",
+                    "time": "2026-12-11T09:30:00Z",
+                    "subject": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                    "datacontenttype": "application/json",
+                    "data": {
+                      "id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+                      "equipment": { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch" },
+                      "borrower": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f" },
+                      "checkedOutAt": "2026-12-11T09:30:00Z",
+                      "dueDate": "2026-12-18",
+                      "returnedAt": null,
+                      "state": "open",
+                      "daysOverdue": 0,
+                      "returnCondition": null,
+                      "externalRef": "BOOK-77"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -594,40 +869,134 @@
         "name": "id",
         "in": "path",
         "required": true,
+        "description": "The record's ID.",
         "schema": { "type": "string", "format": "uuid" }
       },
       "Limit": {
         "name": "limit",
         "in": "query",
+        "description": "The most records on a page: 1 to 500, 100 by default.",
         "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "The nextCursor of the previous page. Opaque: do not read or build cursors. Not together with after.",
+        "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "example": "M2Y2YzFkMmUtOGI0YS00YzllLTlmMWEtMmI3ZDVlOGMwYTEx"
       },
       "After": {
         "name": "after",
         "in": "query",
-        "description": "The nextAfter of the previous page.",
+        "deprecated": true,
+        "description": "Deprecated: use cursor. The nextAfter of the previous page. Still accepted within v1.",
         "schema": { "type": "string", "format": "uuid" }
+      },
+      "AcceptLanguage": {
+        "name": "Accept-Language",
+        "in": "header",
+        "description": "The language of error messages: fi or en. English by default.",
+        "schema": { "type": "string" },
+        "example": "fi"
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "description": "The ETag of the version read, such as \"3\" (a weak W/\"3\" and an unquoted 3 are accepted too). The change is refused with 412 version_mismatch when the item has another version. * matches any version.",
+        "schema": { "type": "string" },
+        "example": "\"3\""
       },
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "description": "A unique key of up to 200 characters. A retry with the same key and body gets the first answer again (with Idempotent-Replayed: true) for 24 hours; the same key with another request is refused with 422 idempotency_key_reused.",
-        "schema": { "type": "string", "maxLength": 200 }
+        "description": "A unique key of up to 200 characters, kept for 24 hours per caller (API token, or the person of an access token). A retry with the same key and the same request (method, path and body) gets the first answer again, with Idempotent-Replayed: true; the same key with another request is refused with 422 idempotency_key_reused. A retry sent while the first request is still running waits for its answer.",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "example": "booking-app:checkout:BOOK-77"
+      },
+      "WebhookId": {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "The message ID: the event's id, the same on every retry.",
+        "schema": { "type": "string", "maxLength": 80 },
+        "example": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
+      },
+      "WebhookTimestamp": {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "The time of this attempt, in seconds since the Unix epoch.",
+        "schema": { "type": "string", "pattern": "^[0-9]{1,12}$" },
+        "example": "1797067800"
+      },
+      "WebhookSignature": {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": true,
+        "description": "v1,<base64 HMAC-SHA256 of webhook-id.webhook-timestamp.body>, with the endpoint's secret (Standard Webhooks).",
+        "schema": { "type": "string", "maxLength": 1000 },
+        "example": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "The item's version in double quotes, such as \"3\": send it back in If-Match.",
+        "schema": { "type": "string" },
+        "example": "\"3\""
+      },
+      "IdempotentReplayed": {
+        "description": "true when the answer is the stored answer to an earlier request with the same Idempotency-Key.",
+        "schema": { "type": "string", "const": "true" }
       }
     },
     "responses": {
       "BadRequest": {
-        "description": "The request is malformed: invalid_json, invalid_parameter or invalid_idempotency_key.",
+        "description": "The request is malformed: invalid_json, invalid_parameter (a query parameter or If-Match) or invalid_idempotency_key.",
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "invalidJson": {
+                "summary": "The body is not JSON",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "invalid character '}' looking for beginning of object key string",
+                  "error": "invalid_json",
+                  "message": "The request body is not valid JSON.",
+                  "code": "invalid_json"
+                }
+              }
+            }
           }
         }
       },
       "Unauthorized": {
-        "description": "No token, or not a valid one (unauthorized).",
+        "description": "No token (unauthorized), or not a valid one (invalid_token).",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "The bearer challenge.",
+            "schema": { "type": "string" }
+          }
+        },
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "invalidToken": {
+                "summary": "A revoked token",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "the token is not valid",
+                  "error": "invalid_token",
+                  "message": "The token is not valid. It may be mistyped, revoked or expired.",
+                  "code": "unauthorized"
+                }
+              }
+            }
           }
         }
       },
@@ -635,7 +1004,21 @@
         "description": "The token does not allow this (forbidden).",
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "forbidden": {
+                "summary": "A read token tries to write",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "the token does not allow this",
+                  "error": "forbidden",
+                  "message": "You do not have the right to do this.",
+                  "code": "forbidden"
+                }
+              }
+            }
           }
         }
       },
@@ -643,63 +1026,288 @@
         "description": "No such record (not_found).",
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "notFound": {
+                "summary": "No such item",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Not Found",
+                  "status": 404,
+                  "detail": "no such item",
+                  "error": "not_found",
+                  "message": "Not found.",
+                  "code": "not_found"
+                }
+              }
+            }
           }
         }
       },
       "Conflict": {
-        "description": "The state does not allow this: not_available, not_lendable, already_returned, has_loans, asset_tag_taken or reference_taken.",
+        "description": "The state does not allow this. The error codes are the register's own: not_available, not_lendable, already_returned, has_loans, asset_tag_taken or reference_taken.",
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "notAvailable": {
+                "summary": "The item is on loan",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "the item is on loan",
+                  "error": "not_available",
+                  "message": "The item is on loan.",
+                  "code": "not_available"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PreconditionFailed": {
+        "description": "The item was changed after the version given (version_mismatch). Nothing was changed: read the item again.",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "versionMismatch": {
+                "summary": "Someone else changed the item",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Precondition Failed",
+                  "status": 412,
+                  "detail": "the item was changed after the version given; read it again",
+                  "error": "version_mismatch",
+                  "message": "The item was changed after the version given. Read it again and retry.",
+                  "code": "version_mismatch"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The body is larger than the API accepts (too_large).",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "tooLarge": {
+                "summary": "A body that is too large",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Request Entity Too Large",
+                  "status": 413,
+                  "error": "too_large",
+                  "message": "The request is too large.",
+                  "code": "too_large"
+                }
+              }
+            }
           }
         }
       },
       "Unprocessable": {
-        "description": "Fields are not valid (validation_failed, with errors by field), the borrower is inactive (borrower_inactive), or an Idempotency-Key was reused (idempotency_key_reused).",
+        "description": "Fields are not valid (validation, with issues by field), the borrower is inactive (borrower_inactive), or an Idempotency-Key was reused with another request (idempotency_key_reused).",
         "content": {
           "application/problem+json": {
-            "schema": { "$ref": "#/components/schemas/Problem" }
+            "schema": { "$ref": "#/components/schemas/Problem" },
+            "examples": {
+              "validation": {
+                "summary": "An invalid field",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Unprocessable Entity",
+                  "status": 422,
+                  "detail": "some fields are not valid",
+                  "error": "validation",
+                  "message": "Some fields are not valid.",
+                  "code": "validation_failed",
+                  "errors": { "name": "Required." },
+                  "issues": [
+                    { "path": "name", "message": "Required." }
+                  ]
+                }
+              },
+              "keyReused": {
+                "summary": "An Idempotency-Key used for another request",
+                "value": {
+                  "type": "about:blank",
+                  "title": "Unprocessable Entity",
+                  "status": 422,
+                  "detail": "the Idempotency-Key was used for a different request",
+                  "error": "idempotency_key_reused",
+                  "message": "The Idempotency-Key was already used for a different request.",
+                  "code": "idempotency_key_reused"
+                }
+              }
+            }
           }
+        }
+      }
+    },
+    "examples": {
+      "Equipment": {
+        "summary": "An item on loan",
+        "description": "An item in the Laptops category, lent and due in a week.",
+        "value": {
+          "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11",
+          "assetTag": "LAP-0042",
+          "name": "Laptop, 14 inch",
+          "category": { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Laptops" },
+          "description": "",
+          "serialNumber": "PF3XK2",
+          "location": "Office, cabinet 2",
+          "condition": "good",
+          "status": "active",
+          "availability": "on_loan",
+          "externalRef": "INV-1042",
+          "currentLoanId": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+          "dueDate": "2026-12-18",
+          "version": 3,
+          "createdAt": "2026-11-02T08:15:00Z",
+          "updatedAt": "2026-12-11T09:30:00Z"
+        }
+      },
+      "NewEquipment": {
+        "summary": "A new item",
+        "description": "An item just added: version 1 and available.",
+        "value": {
+          "id": "6b5a4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+          "assetTag": "LAP-0043",
+          "name": "Laptop, 14 inch",
+          "category": { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Laptops" },
+          "description": "",
+          "serialNumber": "PF3XK7",
+          "location": "Office, cabinet 2",
+          "condition": "good",
+          "status": "active",
+          "availability": "available",
+          "externalRef": "INV-1043",
+          "currentLoanId": null,
+          "dueDate": null,
+          "version": 1,
+          "createdAt": "2026-12-11T10:00:00Z",
+          "updatedAt": "2026-12-11T10:00:00Z"
+        }
+      },
+      "EquipmentPage": {
+        "summary": "A page with more to come",
+        "description": "A page of one item (limit=1): pass nextCursor as cursor for the next one.",
+        "value": {
+          "items": [
+            {
+              "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11",
+              "assetTag": "LAP-0042",
+              "name": "Laptop, 14 inch",
+              "category": { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Laptops" },
+              "description": "",
+              "serialNumber": "PF3XK2",
+              "location": "Office, cabinet 2",
+              "condition": "good",
+              "status": "active",
+              "availability": "on_loan",
+              "externalRef": "INV-1042",
+              "currentLoanId": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+              "dueDate": "2026-12-18",
+              "version": 3,
+              "createdAt": "2026-11-02T08:15:00Z",
+              "updatedAt": "2026-12-11T09:30:00Z"
+            }
+          ],
+          "nextCursor": "M2Y2YzFkMmUtOGI0YS00YzllLTlmMWEtMmI3ZDVlOGMwYTEx",
+          "nextAfter": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11"
+        }
+      },
+      "NewBorrower": {
+        "summary": "A new borrower",
+        "description": "A borrower just added, with no loans yet.",
+        "value": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f", "name": "Sample Student", "reference": "S-1024", "group": "Media lab", "active": true, "openLoans": 0 }
+      },
+      "Loan": {
+        "summary": "An open loan",
+        "description": "A loan made today for a week, with a booking's reference.",
+        "value": {
+          "id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+          "equipment": { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch" },
+          "borrower": { "id": "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f" },
+          "checkedOutAt": "2026-12-11T09:30:00Z",
+          "dueDate": "2026-12-18",
+          "returnedAt": null,
+          "state": "open",
+          "daysOverdue": 0,
+          "returnCondition": null,
+          "externalRef": "BOOK-77"
         }
       }
     },
     "schemas": {
       "Problem": {
         "type": "object",
-        "description": "RFC 9457 problem details.",
-        "required": ["type", "title", "status", "code"],
+        "description": "An error: RFC 9457 problem details with the members of the JSP-IT interoperability standard's error format (error.schema.json of standard 1.0.0). Read error, not the status alone.",
+        "required": ["type", "title", "status", "error", "message", "code"],
         "properties": {
-          "type": { "type": "string" },
-          "title": { "type": "string" },
-          "status": { "type": "integer" },
-          "detail": { "type": "string" },
-          "code": { "type": "string", "description": "A stable, machine-readable error code." },
+          "type": { "type": "string", "description": "Always about:blank." },
+          "title": { "type": "string", "description": "The HTTP status text." },
+          "status": { "type": "integer", "description": "The HTTP status." },
+          "detail": { "type": "string", "maxLength": 2000, "description": "Technical detail in English, such as which parameter is wrong." },
+          "error": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "A stable snake_case error code, never translated: unauthorized, invalid_token, forbidden, not_found, invalid_json, invalid_parameter, invalid_idempotency_key, too_large, idempotency_key_reused, validation, version_mismatch, asset_tag_taken, has_loans, reference_taken, not_available, not_lendable, already_returned, borrower_inactive, unavailable or internal. The set may grow."
+          },
+          "message": { "type": "string", "maxLength": 2000, "description": "A text for people in the language of Accept-Language (fi or en)." },
+          "code": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Deprecated: read error. The code of version 0.1, which differs from error only for validation (validation_failed), invalid_token (unauthorized) and unavailable (sso_unavailable)."
+          },
           "errors": {
             "type": "object",
-            "description": "Messages by field, for validation_failed.",
+            "deprecated": true,
+            "description": "Deprecated: read issues. Messages by field in English, for validation.",
             "additionalProperties": { "type": "string" }
+          },
+          "issues": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "For validation: one entry per invalid field, with its message in the language of Accept-Language.",
+            "items": {
+              "type": "object",
+              "required": ["path", "message"],
+              "properties": {
+                "path": { "type": "string", "maxLength": 500, "description": "The field's JSON name, such as assetTag." },
+                "message": { "type": "string", "maxLength": 500 }
+              }
+            }
           }
         }
       },
       "Availability": {
         "type": "string",
+        "description": "Whether an item can be lent now.",
         "enum": ["available", "on_loan", "maintenance", "retired"]
       },
       "Condition": {
         "type": "string",
+        "description": "The physical condition of an item.",
         "enum": ["new", "good", "fair", "poor", "damaged"]
       },
       "ItemStatus": {
         "type": "string",
+        "description": "Whether an item is in use, in maintenance or retired.",
         "enum": ["active", "maintenance", "retired"]
       },
       "LoanState": {
         "type": "string",
+        "description": "Where a loan stands: open, due within days, due today, overdue or returned.",
         "enum": ["open", "due_soon", "due_today", "overdue", "returned"]
       },
       "CategoryRef": {
         "type": "object",
+        "description": "The category of an item.",
         "required": ["id", "name"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -708,6 +1316,7 @@
       },
       "Category": {
         "type": "object",
+        "description": "A category of equipment, with its loan period.",
         "required": ["id", "name", "description", "loanDays"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -719,8 +1328,21 @@
           }
         }
       },
+      "CategoryPage": {
+        "type": "object",
+        "description": "All categories on one page.",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Category" }
+          },
+          "nextCursor": { "type": "null", "description": "Always null: there is one page." }
+        }
+      },
       "Equipment": {
         "type": "object",
+        "description": "An item of the register. Its version is also sent as the ETag.",
         "required": ["id", "assetTag", "name", "category", "description", "serialNumber", "location", "condition", "status",
           "availability", "externalRef", "currentLoanId", "dueDate", "version", "createdAt", "updatedAt"],
         "properties": {
@@ -742,14 +1364,14 @@
           "externalRef": { "type": "string", "description": "A reference of another system, such as an inventory ID." },
           "currentLoanId": { "type": ["string", "null"], "format": "uuid" },
           "dueDate": { "type": ["string", "null"], "format": "date", "description": "The open loan's due date." },
-          "version": { "type": "integer", "description": "Grows by one with every change; see If-Match." },
+          "version": { "type": "integer", "minimum": 1, "description": "Starts at 1 and grows by one with every change; see If-Match." },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
       },
       "EquipmentInput": {
         "type": "object",
-        "additionalProperties": false,
+        "description": "The fields of an item that can be set. Other fields are ignored.",
         "properties": {
           "assetTag": { "type": "string", "maxLength": 40, "description": "Letters, digits, spaces and - _ . / #." },
           "name": { "type": "string", "maxLength": 200 },
@@ -766,17 +1388,29 @@
       },
       "EquipmentPage": {
         "type": "object",
-        "required": ["items", "nextAfter"],
+        "description": "Items in ID order, a page at a time.",
+        "required": ["items", "nextCursor", "nextAfter"],
         "properties": {
           "items": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Equipment" }
           },
-          "nextAfter": { "type": ["string", "null"], "description": "Pass as after for the next page; null on the last page." }
+          "nextCursor": { "$ref": "#/components/schemas/NextCursor" },
+          "nextAfter": { "$ref": "#/components/schemas/NextAfter" }
         }
+      },
+      "NextCursor": {
+        "type": ["string", "null"],
+        "description": "Pass as cursor for the next page; null on the last page. Opaque."
+      },
+      "NextAfter": {
+        "type": ["string", "null"],
+        "deprecated": true,
+        "description": "Deprecated: use nextCursor. The same position as an ID, for after; null on the last page."
       },
       "AvailabilityCounts": {
         "type": "object",
+        "description": "Counts of items by availability and of loans that need attention.",
         "required": ["available", "onLoan", "maintenance", "retired", "overdue", "dueToday"],
         "properties": {
           "available": { "type": "integer" },
@@ -789,6 +1423,7 @@
       },
       "Borrower": {
         "type": "object",
+        "description": "A person or group who borrows, without the email address or notes.",
         "required": ["id", "name", "reference", "group", "active", "openLoans"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -801,7 +1436,7 @@
       },
       "BorrowerInput": {
         "type": "object",
-        "additionalProperties": false,
+        "description": "A new borrower. Other fields are ignored.",
         "required": ["name"],
         "properties": {
           "name": { "type": "string", "maxLength": 200 },
@@ -812,17 +1447,20 @@
       },
       "BorrowerPage": {
         "type": "object",
-        "required": ["items", "nextAfter"],
+        "description": "Borrowers in ID order, a page at a time.",
+        "required": ["items", "nextCursor", "nextAfter"],
         "properties": {
           "items": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Borrower" }
           },
-          "nextAfter": { "type": ["string", "null"] }
+          "nextCursor": { "$ref": "#/components/schemas/NextCursor" },
+          "nextAfter": { "$ref": "#/components/schemas/NextAfter" }
         }
       },
       "Loan": {
         "type": "object",
+        "description": "A loan of an item to a borrower.",
         "required": ["id", "equipment", "borrower", "checkedOutAt", "dueDate", "returnedAt", "state", "daysOverdue", "returnCondition", "externalRef"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -859,18 +1497,20 @@
       },
       "LoanPage": {
         "type": "object",
-        "required": ["items", "nextAfter"],
+        "description": "Loans in ID order, a page at a time.",
+        "required": ["items", "nextCursor", "nextAfter"],
         "properties": {
           "items": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Loan" }
           },
-          "nextAfter": { "type": ["string", "null"] }
+          "nextCursor": { "$ref": "#/components/schemas/NextCursor" },
+          "nextAfter": { "$ref": "#/components/schemas/NextAfter" }
         }
       },
       "CheckoutInput": {
         "type": "object",
-        "additionalProperties": false,
+        "description": "A checkout. Other fields are ignored.",
         "required": ["equipmentId"],
         "properties": {
           "equipmentId": { "type": "string", "format": "uuid" },
@@ -883,7 +1523,7 @@
       },
       "ReturnInput": {
         "type": "object",
-        "additionalProperties": false,
+        "description": "A return. Other fields are ignored.",
         "properties": {
           "condition": { "$ref": "#/components/schemas/Condition" },
           "note": { "type": "string", "maxLength": 200 }
@@ -891,7 +1531,7 @@
       },
       "ExtendInput": {
         "type": "object",
-        "additionalProperties": false,
+        "description": "A new due date. Other fields are ignored.",
         "required": ["dueDate"],
         "properties": {
           "dueDate": { "type": "string", "format": "date" }
@@ -899,18 +1539,20 @@
       },
       "CloudEvent": {
         "type": "object",
+        "description": "The CloudEvents 1.0 envelope of an event, as event.schema.json of the JSP-IT interoperability standard 1.0.0 describes it.",
         "required": ["specversion", "id", "source", "type", "time", "subject", "datacontenttype", "data"],
         "properties": {
           "specversion": { "const": "1.0" },
-          "id": { "type": "string" },
+          "id": { "type": "string", "format": "uuid", "description": "The event ID, also sent as webhook-id." },
           "source": { "type": "string", "description": "urn:jsp-it:equipment-checkout:<installation id>" },
           "type": { "type": "string" },
           "time": { "type": "string", "format": "date-time" },
-          "subject": { "type": "string", "description": "The record's ID." },
+          "subject": { "type": "string", "description": "The ID of the item or loan." },
           "datacontenttype": { "const": "application/json" }
         }
       },
       "EquipmentEvent": {
+        "description": "An equipment event: data is the item, or for equipment.deleted its ID and asset tag.",
         "allOf": [
           { "$ref": "#/components/schemas/CloudEvent" },
           {
@@ -935,6 +1577,7 @@
         ]
       },
       "LoanEvent": {
+        "description": "A loan event: data is the loan.",
         "allOf": [
           { "$ref": "#/components/schemas/CloudEvent" },
           {

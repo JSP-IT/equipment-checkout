@@ -1,0 +1,8 @@
+# vacuum (or Spectral) ruleset for docs/interoperability/openapi/example.yaml.
+# The recommended OpenAPI rules, with one exception:
+extends: [[spectral:oas, recommended]]
+rules:
+  # Wants an `example` on every schema property, including those of the shared
+  # JSON Schemas. The example API instead has complete media type examples,
+  # which the compatibility tests validate against the schemas.
+  oas3-missing-example: off

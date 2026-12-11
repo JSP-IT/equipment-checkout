@@ -48,9 +48,13 @@ jobs:
         run: go run ./scripts/checklicenses
       - name: OpenAPI document and event schemas are valid JSON
         run: |
-          for f in api/openapi.json docs/events/*.schema.json; do
+          for f in api/openapi.json docs/events/*.schema.json docs/events/standard/*.schema.json; do
             python3 -m json.tool "$f" > /dev/null || { echo "::error::$f is not valid JSON"; exit 1; }
           done
+      # The JSP-IT interoperability standard's ruleset (api/vacuum-ruleset.yaml, copied from the standard 1.0.0).
+      # Its examples are validated against its schemas by TestOpenAPIExamplesMatchTheirSchemas.
+      - name: OpenAPI lint
+        run: go run github.com/daveshanley/vacuum@v0.43.0 lint --details --no-banner --no-update-check --fail-severity warn --ruleset api/vacuum-ruleset.yaml api/openapi.json
       - name: Changelog and release notes exist for the version
         run: |
           version=$(cat VERSION)
