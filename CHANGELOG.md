@@ -6,6 +6,66 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+The API and the webhook events follow the
+[JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md)
+1.0.0. See [Interoperability](README.md#interoperability) for the areas adopted and the tests of each.
+
+### Security
+
+- **Webhook addresses are checked against the resolved IP at every connection.** Endpoints must use `https`; the
+  `http://localhost` allowance for testing is gone. Addresses on the server itself (loopback), link-local addresses
+  such as the cloud metadata address `169.254.169.254`, unspecified, multicast, broadcast, documentation and other
+  special-purpose addresses are always refused, and private networks (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`) unless `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. The check runs when
+  an endpoint is saved and again when each delivery connects, so a name that later resolves to a refused address is
+  refused too. Redirects are still not followed, and no proxy is used. A delivery to a refused address fails at once.
+  Endpoints saved with an `http://` address are kept, but their deliveries fail until the address is changed.
+- **Webhook signing secrets are encrypted at rest** (AES-256-GCM) with a key in `webhook-secrets.key` next to the
+  database (`WEBHOOK_SECRETS_KEY_FILE`), made at the first start, readable only by the register. Existing secrets are
+  encrypted at the first start of 0.2.0. Secrets are never logged, shown again or exported. Back the key file up with
+  the database.
+
+### Changed
+
+- **Breaking, for an unreleased integration surface:** the checkout event type is now
+  `fi.jsp-it.equipment-checkout.loan.checked-out.v1` (was `loan.checked_out.v1`), as the standard's event type format
+  asks, and its schema is [docs/events/loan.checked-out.v1.schema.json](docs/events/loan.checked-out.v1.schema.json).
+  No consumer of the events has been built or tested yet. Endpoints that had chosen the old type are moved to the new
+  one by a database migration.
+- Webhook events are stored in the same database transaction as the change they report (a transactional outbox): a
+  change is never saved without its events, and no event is sent for a change that was not saved. Saving an item
+  without changing anything no longer sends `equipment.updated`.
+- The `webhook-id` header is now the event's `id`, the same on every retry and for every endpoint.
+- API request bodies may contain fields the API does not know: they are ignored, as the standard asks, instead of
+  being refused with `400 invalid_json`. A body that is not one JSON object is still `400 invalid_json`.
+- An invalid or revoked token now answers `error` `invalid_token` (still 401, `code` `unauthorized`); an unreachable
+  single sign-on provider answers `error` `unavailable` (still 503, `code` `sso_unavailable`).
+
+### Added
+
+- API errors carry `error`, a stable snake_case code from the standard's list (`validation`, `invalid_json`,
+  `unauthorized`, `invalid_token`, `forbidden`, `not_found`, `version_mismatch`, `too_large`,
+  `idempotency_key_reused`, `unavailable`, `internal`) or the register's own (such as `not_available`), and
+  `message`, a text in Finnish or English from `Accept-Language`. Validation errors also carry `issues` by field in
+  that language, and stay 422.
+- Cursor paging: lists accept `cursor` and answer `nextCursor` (`null` on the last page); `GET /api/v1/categories`
+  answers `nextCursor: null`.
+- `ETag: "<version>"` on an item's `GET`, `POST` and `PATCH` answers and on their idempotent replays;
+  `If-Match: *` matches any version.
+- The OpenAPI document describes all of the above, has examples for every request and answer, and is linted in CI
+  with vacuum and the standard's ruleset. Tests validate its examples and real API answers against its schemas,
+  every error answer against the standard's error schema, every event against the standard's envelope, and the
+  signatures against the standard's test vectors.
+- Settings `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` and `WEBHOOK_SECRETS_KEY_FILE`.
+
+### Deprecated
+
+- The `after` parameter and the `nextAfter` member of lists: use `cursor` and `nextCursor`.
+- The `code` and `errors` members of API errors: use `error` and `issues`.
+- All keep working within `/api/v1`.
+
 ## [0.1.1] - 2026-12-11
 
 ### Security
@@ -65,6 +125,7 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JSP-IT/equipment-checkout/releases/tag/v0.1.0

@@ -32,7 +32,7 @@ in `THIRD_PARTY_LICENSES.txt`.
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
 
 `go.mod` also lists `github.com/mattn/go-isatty` (MIT) and `github.com/ncruces/go-strftime` (MIT), which are not
-linked into the register. `rsc.io/qr` also has a package with cgo bindings to the C library libqrencode (LGPL); the
+linked into the register, and the test-only modules below. `rsc.io/qr` also has a package with cgo bindings to the C library libqrencode (LGPL); the
 register does not import it, and only the module's pure Go encoder is linked (the binaries are built with
 `CGO_ENABLED=0`).
 
@@ -45,11 +45,20 @@ register does not import it, and only the module's pure Go encoder is linked (th
 
 The icon and styles are part of this project. No fonts are included: the pages use the system fonts.
 
+## Used only by the tests (not linked into the binary)
+
+| Module | Version | Licence | Use |
+| --- | --- | --- | --- |
+| github.com/santhosh-tekuri/jsonschema/v6 | v6.0.3 | Apache-2.0 | JSON Schema 2020-12 validation of the events, the error answers and the OpenAPI examples |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause | needed by the validator |
+
+Reviewed for v0.2.0: both licences are on the allowed list.
+
 ## Build, test and CI tools (not distributed)
 
-The Go toolchain (BSD-3-Clause), `golang.org/x/vuln` (govulncheck, BSD-3-Clause), GitHub Actions from the
-`actions` organisation (MIT), and for screenshots and the colour contrast check only `playwright-core`
-(Apache-2.0) and `axe-core` (MPL-2.0, used as a tool and not distributed).
+The Go toolchain (BSD-3-Clause), `golang.org/x/vuln` (govulncheck, BSD-3-Clause), `github.com/daveshanley/vacuum`
+(the OpenAPI linter, MIT), GitHub Actions from the `actions` organisation (MIT), and for screenshots and the colour
+contrast check only `playwright-core` (Apache-2.0) and `axe-core` (MPL-2.0, used as a tool and not distributed).
 
 ## Docker image
 

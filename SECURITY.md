@@ -13,7 +13,8 @@ We aim to acknowledge reports within 5 business days and will agree on a fix and
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 0.2.x | Yes |
+| 0.1.x | No: upgrade to 0.2 |
 
 ## Scope
 
@@ -57,9 +58,13 @@ header injection in emails, formula injection in CSV exports, and denial of serv
 - **API:** API tokens are random, shown once and stored only as SHA-256 hashes; read tokens cannot change anything.
   The API never returns borrowers' email addresses or notes. Answers to `Idempotency-Key` requests are kept per
   token or person for 24 hours.
-- **Webhooks:** off until an administrator adds an endpoint. Only `https://` addresses (and `http://` to
-  `localhost`), no credentials in the address, no redirects followed, a 10-second timeout, and a per-endpoint
-  secret for the Standard Webhooks signature, shown once. Events carry record IDs and the public representation of
+- **Webhooks:** off until an administrator adds an endpoint. Only `https://` addresses, no credentials in the
+  address, no redirects followed, no proxy, a 10-second timeout, and a per-endpoint secret for the Standard
+  Webhooks signature, shown once and stored encrypted (AES-256-GCM, with a key file made at the first start).
+  Against server-side request forgery, addresses on the server itself, link-local (cloud metadata), unspecified,
+  multicast and other special-purpose addresses are always refused, and private networks unless
+  `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`: when an endpoint is saved, and again at every connection against the IP
+  address the name resolved to. Events carry record IDs and the public representation of
   items and loans, never borrowers' names or email addresses. Receivers' answers are not stored.
 - **Browser protections:** a strict Content Security Policy (`default-src 'self'`, no inline scripts or styles, no
   framing), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
