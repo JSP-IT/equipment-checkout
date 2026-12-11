@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.1.0**, the first release. See the [changelog](CHANGELOG.md).
+> **Status: v0.1.1**, a security update of the first release. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -112,7 +112,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.1.0`, or `0.1` for the latest 0.1 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.1.1`, or `0.1` for the latest 0.1 release).
 
 ### Demo data
 

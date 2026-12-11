@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # The newest patch release, with the latest security fixes, not one cached on the runner.
+          check-latest: true
       - name: Check tag matches the version
         run: |
           version=$(cat VERSION)

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The build stage runs on the build machine and cross-compiles, so multi-arch images need no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
