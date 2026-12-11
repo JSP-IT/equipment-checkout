@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
+### Security
+
+- Built with Go 1.27.5, which fixes six vulnerabilities in the Go standard library that reach the register's code,
+  among them excessive memory use when parsing forms and uploads (GO-2026-7037, GO-2026-7038, GO-2026-7039,
+  GO-2026-7049, GO-2026-7051, GO-2026-7052). The CI and release builds now always use the newest Go patch release.
+
 ## [0.1.0] - 2026-12-09
 
 First release: a self-hosted register for lending equipment free of charge, for small businesses, schools and
@@ -57,5 +65,6 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JSP-IT/equipment-checkout/releases/tag/v0.1.0
