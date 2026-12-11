@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JSP-IT interoperability: common definitions",
+  "description": "Shared identifier and value formats of the JSP-IT application interoperability standard. Referenced by the other schemas; it validates nothing on its own.",
+  "$defs": {
+    "appId": {
+      "description": "Application id: the repository name, which is also the OpenID Connect client id and the container image name.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 40
+    },
+    "installationId": {
+      "description": "Installation id: created once when an installation is set up and never changed. A random UUID is recommended.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
+    },
+    "uuid": {
+      "description": "A UUID in its canonical textual form (lowercase recommended).",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "resourceId": {
+      "description": "Opaque, stable resource id, unique per app installation and resource kind. Never reused.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+    },
+    "idempotencyKey": {
+      "description": "Value of the Idempotency-Key request header.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+    },
+    "eventSource": {
+      "description": "CloudEvents source: urn:jsp-it:<app id>:<installation id>.",
+      "type": "string",
+      "pattern": "^urn:jsp-it:[a-z][a-z0-9]*(-[a-z0-9]+)*:[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
+    },
+    "eventType": {
+      "description": "CloudEvents type: fi.jsp-it.<app id>.<entity>.<action>.v<major>.",
+      "type": "string",
+      "pattern": "^fi\\.jsp-it\\.[a-z][a-z0-9]*(-[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*\\.v[1-9][0-9]*$"
+    },
+    "utcTimestamp": {
+      "description": "RFC 3339 timestamp in UTC (with Z).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "timestamp": {
+      "description": "RFC 3339 timestamp with Z or a numeric offset.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "date": {
+      "description": "Calendar date, YYYY-MM-DD.",
+      "type": "string",
+      "format": "date"
+    },
+    "locale": {
+      "description": "User interface language: Finnish or English (BCP 47 primary language subtag).",
+      "enum": ["fi", "en"]
+    },
+    "decimalString": {
+      "description": "A decimal number as a string with a dot as the separator, for money and rates (no binary floating point in transit).",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "currency": {
+      "description": "ISO 4217 currency code.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "httpUrl": {
+      "description": "Absolute http or https URL.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "maxLength": 2000
+    },
+    "email": {
+      "description": "Email address. Compared without regard to case; exported in lower case.",
+      "type": "string",
+      "format": "email",
+      "maxLength": 254
+    },
+    "organizationIdentifier": {
+      "description": "An external identifier of an organization, such as a Finnish Business ID.",
+      "type": "object",
+      "required": ["scheme", "value"],
+      "properties": {
+        "scheme": {
+          "description": "fi-business-id (Y-tunnus, 1234567-8) or eu-vat (EU VAT number, e.g. FI12345678). Other schemes are prefixed with x-.",
+          "type": "string",
+          "pattern": "^(fi-business-id|eu-vat|x-[a-z0-9-]{1,40})$"
+        },
+        "value": { "type": "string", "minLength": 1, "maxLength": 40 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "scheme": { "const": "fi-business-id" } } },
+          "then": { "properties": { "value": { "type": "string", "pattern": "^[0-9]{7}-[0-9]$" } } }
+        },
+        {
+          "if": { "properties": { "scheme": { "const": "eu-vat" } } },
+          "then": { "properties": { "value": { "type": "string", "pattern": "^[A-Z]{2}[0-9A-Za-z+*.]{2,13}$" } } }
+        }
+      ]
+    }
+  }
+}

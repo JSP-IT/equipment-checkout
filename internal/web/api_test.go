@@ -6,14 +6,19 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/JSP-IT/equipment-checkout/api"
+	"github.com/JSP-IT/equipment-checkout/internal/i18n"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
@@ -75,16 +80,52 @@ func (c apiClient) expect(status int, method, path string, body any, headers ...
 	return out
 }
 
+var (
+	errorSchemaOnce sync.Once
+	errorSchema     *jsonschema.Schema
+	errorSchemaErr  error
+)
+
+// standardErrorSchema is the interoperability standard's error format (docs/events/standard/error.schema.json).
+func standardErrorSchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	errorSchemaOnce.Do(func() {
+		c := jsonschema.NewCompiler()
+		c.DefaultDraft(jsonschema.Draft2020)
+		c.AssertFormat()
+		errorSchema, errorSchemaErr = c.Compile(filepath.Join("..", "..", "docs", "events", "standard", "error.schema.json"))
+	})
+	if errorSchemaErr != nil {
+		t.Fatal(errorSchemaErr)
+	}
+	return errorSchema
+}
+
+// problemCode checks an error answer and returns its error code: problem details with the members of the
+// standard's error format, valid against its schema, with the code of version 0.1 next to it.
 func problemCode(t *testing.T, resp *http.Response, body []byte) string {
 	t.Helper()
 	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
 		t.Errorf("problem content type %q", ct)
 	}
 	var p problem
-	if err := json.Unmarshal(body, &p); err != nil || p.Status != resp.StatusCode {
+	if err := json.Unmarshal(body, &p); err != nil || p.Status != resp.StatusCode || p.Type == "" || p.Title == "" {
 		t.Errorf("problem %s: %v", body, err)
 	}
-	return p.Code
+	if want := legacyCodes[p.Error]; p.Message == "" || p.Code == "" || (want != "" && p.Code != want) || (want == "" && p.Code != p.Error) {
+		t.Errorf("problem without message or code: %s", body)
+	}
+	if !slices.Contains(errorCodes, p.Error) {
+		t.Errorf("error code %q is not in errorCodes", p.Error)
+	}
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := standardErrorSchema(t).Validate(v); err != nil {
+		t.Errorf("not the standard's error format: %v: %s", err, body)
+	}
+	return p.Error
 }
 
 func TestAPIAuthenticationAndAccess(t *testing.T) {
@@ -95,7 +136,8 @@ func TestAPIAuthenticationAndAccess(t *testing.T) {
 		t.Errorf("no token: %d", resp.StatusCode)
 	}
 	for _, tok := range []string{"eqc_not-a-token", "eqc_" + strings.Repeat("x", 300), "some-jwt"} {
-		if resp, _ := (apiClient{e: e, token: tok}).call(http.MethodGet, "/api/v1/equipment", nil); resp.StatusCode != http.StatusUnauthorized {
+		resp, body := (apiClient{e: e, token: tok}).call(http.MethodGet, "/api/v1/equipment", nil)
+		if resp.StatusCode != http.StatusUnauthorized || problemCode(t, resp, body) != "invalid_token" || resp.Header.Get("WWW-Authenticate") == "" {
 			t.Errorf("token %.10s: %d", tok, resp.StatusCode)
 		}
 	}
@@ -152,36 +194,69 @@ func TestAPIEquipment(t *testing.T) {
 	if created.ID == "" || created.Version != 1 || created.Availability != "available" || created.Condition != "good" || created.Category == nil {
 		t.Fatalf("created %+v", created)
 	}
-	// Validation, duplicates and unknown fields.
-	resp, body := w.call(http.MethodPost, "/api/v1/equipment", map[string]any{"assetTag": "", "name": "", "condition": "shiny"})
-	if resp.StatusCode != http.StatusUnprocessableEntity || problemCode(t, resp, body) != "validation_failed" {
+	// Validation (422, with issues by field in the language asked for and errors in English as in version 0.1),
+	// duplicates, unknown fields (ignored) and malformed JSON (400).
+	resp, body := w.call(http.MethodPost, "/api/v1/equipment", map[string]any{"assetTag": "", "name": "", "condition": "shiny"}, "Accept-Language", "fi-FI, en;q=0.5")
+	if resp.StatusCode != http.StatusUnprocessableEntity || problemCode(t, resp, body) != "validation" {
 		t.Errorf("invalid: %d", resp.StatusCode)
 	}
 	var p problem
 	json.Unmarshal(body, &p)
-	for _, f := range []string{"assetTag", "name", "condition"} {
-		if p.Errors[f] == "" {
-			t.Errorf("no error for %s: %v", f, p.Errors)
+	if p.Code != "validation_failed" || p.Message != i18nFi("api.error.validation") || len(p.Issues) != 3 {
+		t.Errorf("validation problem %s", body)
+	}
+	for i, f := range []string{"assetTag", "condition", "name"} {
+		if p.Errors[f] == "" || p.Issues[i].Path != f || p.Issues[i].Message == p.Errors[f] {
+			t.Errorf("%s: errors %v, issues %v", f, p.Errors, p.Issues)
 		}
 	}
 	if resp, body := w.call(http.MethodPost, "/api/v1/equipment", map[string]any{"assetTag": "api-1", "name": "Copy"}); resp.StatusCode != http.StatusConflict ||
 		problemCode(t, resp, body) != "asset_tag_taken" {
 		t.Errorf("duplicate tag: %d", resp.StatusCode)
 	}
-	if resp, body := w.call(http.MethodPost, "/api/v1/equipment", map[string]any{"assetTag": "API-2", "name": "X", "colour": "red"}); resp.StatusCode != http.StatusBadRequest ||
-		problemCode(t, resp, body) != "invalid_json" {
-		t.Errorf("unknown field: %d", resp.StatusCode)
+	var extra webhooks.Equipment
+	resp, body = w.call(http.MethodPost, "/api/v1/equipment", map[string]any{"assetTag": "API-2", "name": "X", "colour": "red",
+		"future": map[string]any{"nested": []int{1}}})
+	json.Unmarshal(body, &extra)
+	if resp.StatusCode != http.StatusCreated || extra.AssetTag != "API-2" || resp.Header.Get("ETag") != `"1"` {
+		t.Errorf("with unknown fields: %d %+v, ETag %q", resp.StatusCode, extra, resp.Header.Get("ETag"))
+	}
+	for _, bad := range []string{`{"assetTag": "API-3",`, `[1]`, `{"assetTag": 3}`, `{} {}`} {
+		if resp, body := w.call(http.MethodPost, "/api/v1/equipment", bad); resp.StatusCode != http.StatusBadRequest || problemCode(t, resp, body) != "invalid_json" {
+			t.Errorf("malformed %s: %d", bad, resp.StatusCode)
+		}
 	}
 
-	// PATCH changes only the given fields; a stale version is refused.
-	var changed webhooks.Equipment
-	json.Unmarshal(w.expect(http.StatusOK, http.MethodPatch, "/api/v1/equipment/"+created.ID, map[string]any{"location": "Van 2"}, "If-Match", `"1"`), &changed)
-	if changed.Location != "Van 2" || changed.Name != "Laser measure" || changed.Version != 2 || changed.ExternalRef != "inv:4711" {
-		t.Errorf("changed %+v", changed)
+	// Items carry their version as an ETag: on GET and on the answers of writes.
+	resp, _ = w.call(http.MethodGet, "/api/v1/equipment/"+created.ID, nil)
+	if resp.Header.Get("ETag") != `"1"` {
+		t.Errorf("GET ETag %q", resp.Header.Get("ETag"))
 	}
-	if resp, body := w.call(http.MethodPatch, "/api/v1/equipment/"+created.ID, map[string]any{"name": "Old", "version": 1}); resp.StatusCode != http.StatusPreconditionFailed ||
-		problemCode(t, resp, body) != "version_mismatch" {
-		t.Errorf("stale version: %d", resp.StatusCode)
+	// PATCH changes only the given fields; a stale version is refused, in If-Match or in the body.
+	var changed webhooks.Equipment
+	resp, body = w.call(http.MethodPatch, "/api/v1/equipment/"+created.ID, map[string]any{"location": "Van 2"}, "If-Match", resp.Header.Get("ETag"))
+	json.Unmarshal(body, &changed)
+	if resp.StatusCode != http.StatusOK || changed.Location != "Van 2" || changed.Name != "Laser measure" || changed.Version != 2 ||
+		changed.ExternalRef != "inv:4711" || resp.Header.Get("ETag") != `"2"` {
+		t.Errorf("changed %d %+v, ETag %q", resp.StatusCode, changed, resp.Header.Get("ETag"))
+	}
+	for _, c := range []struct {
+		body   map[string]any
+		header []string
+	}{{map[string]any{"name": "Old", "version": 1}, nil}, {map[string]any{"name": "Old"}, []string{"If-Match", `"1"`}},
+		{map[string]any{"name": "Old"}, []string{"If-Match", `W/"1"`}}} {
+		if resp, body := w.call(http.MethodPatch, "/api/v1/equipment/"+created.ID, c.body, c.header...); resp.StatusCode != http.StatusPreconditionFailed ||
+			problemCode(t, resp, body) != "version_mismatch" {
+			t.Errorf("stale version %v %v: %d", c.body, c.header, resp.StatusCode)
+		}
+	}
+	if resp, _ := w.call(http.MethodPatch, "/api/v1/equipment/"+created.ID, map[string]any{"location": "Van 3"}, "If-Match", "*"); resp.StatusCode != http.StatusOK ||
+		resp.Header.Get("ETag") != `"3"` {
+		t.Errorf("If-Match *: %d %q", resp.StatusCode, resp.Header.Get("ETag"))
+	}
+	if resp, body := w.call(http.MethodPatch, "/api/v1/equipment/"+created.ID, map[string]any{}, "If-Match", `"three"`); resp.StatusCode != http.StatusBadRequest ||
+		problemCode(t, resp, body) != "invalid_parameter" {
+		t.Errorf("bad If-Match: %d", resp.StatusCode)
 	}
 	// Lists filter by external reference.
 	var list page[webhooks.Equipment]
@@ -202,32 +277,54 @@ func TestAPIPaging(t *testing.T) {
 	e := newEnv(t)
 	r := e.apiToken(store.AccessRead)
 	all, _ := e.st.ListEquipment(context.Background(), store.EquipmentFilter{IncludeRetired: true})
-	seen := map[string]bool{}
-	after := ""
-	for pages := 0; ; pages++ {
-		if pages > 10 {
-			t.Fatal("paging does not end")
-		}
-		var p page[webhooks.Equipment]
-		json.Unmarshal(r.expect(http.StatusOK, http.MethodGet, "/api/v1/equipment?limit=5&after="+after, nil), &p)
-		if len(p.Items) > 5 {
-			t.Fatalf("%d items on a page", len(p.Items))
-		}
-		for _, it := range p.Items {
-			if seen[it.ID] {
-				t.Errorf("%s twice", it.ID)
+	// The cursor of the standard, and after, deprecated, page the same way.
+	for _, param := range []string{"cursor", "after"} {
+		seen := map[string]bool{}
+		position := ""
+		for pages := 0; ; pages++ {
+			if pages > 10 {
+				t.Fatal("paging does not end")
 			}
-			seen[it.ID] = true
+			var p page[webhooks.Equipment]
+			json.Unmarshal(r.expect(http.StatusOK, http.MethodGet, "/api/v1/equipment?limit=5&"+param+"="+url.QueryEscape(position), nil), &p)
+			if len(p.Items) > 5 {
+				t.Fatalf("%d items on a page", len(p.Items))
+			}
+			for _, it := range p.Items {
+				if seen[it.ID] {
+					t.Errorf("%s: %s twice", param, it.ID)
+				}
+				seen[it.ID] = true
+			}
+			if (p.NextCursor == nil) != (p.NextAfter == nil) {
+				t.Fatalf("nextCursor %v, nextAfter %v", p.NextCursor, p.NextAfter)
+			}
+			if p.NextCursor == nil {
+				break
+			}
+			if *p.NextCursor == *p.NextAfter {
+				t.Error("the cursor is the ID itself")
+			}
+			position = *p.NextCursor
+			if param == "after" {
+				position = *p.NextAfter
+			}
 		}
-		if p.NextAfter == nil {
-			break
+		if len(seen) != len(all) {
+			t.Errorf("%s: paged %d of %d items", param, len(seen), len(all))
 		}
-		after = *p.NextAfter
 	}
-	if len(seen) != len(all) {
-		t.Errorf("paged %d of %d items", len(seen), len(all))
+	// The last page has nextCursor null; the categories are one page.
+	raw := string(r.expect(http.StatusOK, http.MethodGet, "/api/v1/equipment?limit=500", nil))
+	if !strings.Contains(raw, `"nextCursor":null`) || !strings.Contains(raw, `"nextAfter":null`) {
+		t.Errorf("last page %.200s", raw)
 	}
-	for _, q := range []string{"limit=0", "limit=501", "after=x", "availability=lost", "updatedSince=yesterday"} {
+	if raw := string(r.expect(http.StatusOK, http.MethodGet, "/api/v1/categories", nil)); !strings.Contains(raw, `"nextCursor":null`) {
+		t.Errorf("categories %.200s", raw)
+	}
+	first := all[0].ID
+	for _, q := range []string{"limit=0", "limit=501", "after=x", "cursor=x", "cursor=" + first, "cursor=" + encodeCursor(first) + "&after=" + first,
+		"availability=lost", "updatedSince=yesterday"} {
 		resp, body := r.call(http.MethodGet, "/api/v1/equipment?"+q, nil)
 		if resp.StatusCode != http.StatusBadRequest || problemCode(t, resp, body) != "invalid_parameter" {
 			t.Errorf("%s: %d", q, resp.StatusCode)
@@ -281,7 +378,7 @@ func TestAPILoans(t *testing.T) {
 		"unknown item":     {"equipmentId": "00000000-0000-4000-8000-000000000000", "borrowerId": e.borrower},
 		"borrower no name": {"equipmentId": e.available, "borrower": map[string]any{"reference": "R"}},
 	} {
-		if resp, body := w.call(http.MethodPost, "/api/v1/loans", b); resp.StatusCode != http.StatusUnprocessableEntity || problemCode(t, resp, body) != "validation_failed" {
+		if resp, body := w.call(http.MethodPost, "/api/v1/loans", b); resp.StatusCode != http.StatusUnprocessableEntity || problemCode(t, resp, body) != "validation" {
 			t.Errorf("%s: %d %s", name, resp.StatusCode, body)
 		}
 	}
@@ -385,7 +482,68 @@ func TestAPIIdempotency(t *testing.T) {
 	if loans, _ := e.st.ListLoans(ctx, store.LoanFilter{EquipmentID: item3.ID, Today: testToday}); len(loans) != 1 {
 		t.Errorf("%d loans from concurrent retries", len(loans))
 	}
+
+	// A replayed answer about an item carries the item's ETag too; another path with the same key is refused.
+	item4 := e.realItem("API-23")
+	resp1, first = w.call(http.MethodPatch, "/api/v1/equipment/"+item4.ID, map[string]any{"location": "Shelf"}, "Idempotency-Key", "k-4")
+	resp2, second = w.call(http.MethodPatch, "/api/v1/equipment/"+item4.ID, map[string]any{"location": "Shelf"}, "Idempotency-Key", "k-4")
+	if resp1.StatusCode != http.StatusOK || !bytes.Equal(first, second) || resp1.Header.Get("ETag") != `"2"` || resp2.Header.Get("ETag") != `"2"` ||
+		resp2.Header.Get("Idempotent-Replayed") != "true" {
+		t.Errorf("replayed PATCH: %d, ETags %q %q", resp1.StatusCode, resp1.Header.Get("ETag"), resp2.Header.Get("ETag"))
+	}
+	if it, _ := e.st.EquipmentByID(ctx, item4.ID); it.Version != 2 {
+		t.Errorf("the PATCH was done again: version %d", it.Version)
+	}
+	resp, out = w.call(http.MethodPatch, "/api/v1/equipment/"+e.available, map[string]any{"location": "Shelf"}, "Idempotency-Key", "k-4")
+	if resp.StatusCode != http.StatusUnprocessableEntity || problemCode(t, resp, out) != "idempotency_key_reused" {
+		t.Errorf("the key on another path: %d", resp.StatusCode)
+	}
 }
+
+// Messages follow Accept-Language; the codes never change with it.
+func TestAPIErrorMessagesFollowTheLanguage(t *testing.T) {
+	e := newEnv(t)
+	anon := apiClient{e: e}
+	for header, want := range map[string]string{"": "en", "fi": "fi", "fi-FI,fi;q=0.9": "fi", "sv-SE, en;q=0.5": "en", "de": "en"} {
+		var headers []string
+		if header != "" {
+			headers = []string{"Accept-Language", header}
+		}
+		resp, body := anon.call(http.MethodGet, "/api/v1/equipment", nil, headers...)
+		var p problem
+		json.Unmarshal(body, &p)
+		if problemCode(t, resp, body) != "unauthorized" || p.Message != i18n.For(want).T("api.error.unauthorized") {
+			t.Errorf("%q: %s", header, body)
+		}
+	}
+}
+
+// Every error code has a message in both languages.
+func TestAPIErrorCodesAreTranslated(t *testing.T) {
+	en, fi := i18n.Keys("en"), i18n.Keys("fi")
+	for _, code := range errorCodes {
+		if en["api.error."+code] == "" || fi["api.error."+code] == "" || en["api.error."+code] == fi["api.error."+code] {
+			t.Errorf("%s: en %q, fi %q", code, en["api.error."+code], fi["api.error."+code])
+		}
+	}
+	for code := range legacyCodes {
+		if !slices.Contains(errorCodes, code) {
+			t.Errorf("legacy code of unknown %s", code)
+		}
+	}
+	// Every code the handlers use is listed.
+	src, err := os.ReadFile("api_v1.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`apiProblem\(http\.Status\w+, "([a-z_]+)"`).FindAllStringSubmatch(string(src), -1) {
+		if !slices.Contains(errorCodes, m[1]) {
+			t.Errorf("%s is not in errorCodes", m[1])
+		}
+	}
+}
+
+func i18nFi(key string) string { return i18n.For("fi").T(key) }
 
 // TestConcurrentCheckoutOverAPI sends checkouts of one item with different keys at once: one wins.
 func TestConcurrentCheckoutOverAPI(t *testing.T) {

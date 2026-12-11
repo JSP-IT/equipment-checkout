@@ -3,11 +3,13 @@ package web
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,11 +23,13 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
 
-// The versioned API (/api/v1) for other systems, such as an inventory or a resource booking app. It is
-// documented in api/openapi.json and docs/api.md. Callers authenticate with an API token made by an
-// administrator (Authorization: Bearer eqc_...) or, with single sign-on on, with an access token of a person who
-// has a role in the register. Records have stable UUIDs; lists are paged in ID order with limit and after.
-// Writes accept an Idempotency-Key header: a retry with the same key gets the first answer again.
+// The versioned API (/api/v1) for other systems, such as an inventory or a resource booking app, following the
+// JSP-IT interoperability standard 1.0.0. It is documented in api/openapi.json and docs/api.md. Callers
+// authenticate with an API token made by an administrator (Authorization: Bearer eqc_...) or, with single sign-on
+// on, with an access token of a person who has a role in the register. Records have stable UUIDs; lists are paged
+// in ID order with limit and an opaque cursor. Request fields the API does not know are ignored. Writes accept an
+// Idempotency-Key header: a retry with the same key gets the first answer again. Items carry their version as an
+// ETag and accept If-Match.
 
 // access is what an API caller may do.
 type access int
@@ -42,19 +46,68 @@ type principal struct {
 	actor  store.Actor
 }
 
-// problem is an RFC 9457 problem details answer.
+// problem is an error answer (application/problem+json): RFC 9457 problem details (type, title, status, detail)
+// with the members of the JSP-IT interoperability standard's error format: error, a stable snake_case code that
+// is never translated; message, a text for people in the language of Accept-Language; and, for validation errors,
+// issues by field. code is the error code of version 0.1, kept for the clients that read it: it differs from
+// error only where the standard names the error otherwise (see legacyCodes).
 type problem struct {
-	Type   string            `json:"type"`
-	Title  string            `json:"title"`
-	Status int               `json:"status"`
-	Detail string            `json:"detail,omitempty"`
-	Code   string            `json:"code"`
-	Errors map[string]string `json:"errors,omitempty"`
+	Type    string            `json:"type"`
+	Title   string            `json:"title"`
+	Status  int               `json:"status"`
+	Detail  string            `json:"detail,omitempty"`
+	Error   string            `json:"error"`
+	Message string            `json:"message"`
+	Code    string            `json:"code"`
+	Errors  map[string]string `json:"errors,omitempty"` // messages by field in English, as in version 0.1
+	Issues  []issue           `json:"issues,omitempty"`
+	fields  map[string]string // the message keys of the invalid fields
 }
 
-func apiProblem(status int, code, detail string) *problem {
-	return &problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
+// issue is one invalid field of a validation error.
+type issue struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
 }
+
+// legacyCodes maps the standard's error codes to the codes that version 0.1 answered with, where they differ.
+var legacyCodes = map[string]string{"validation": "validation_failed", "invalid_token": "unauthorized", "unavailable": "sso_unavailable"}
+
+// errorCodes are the error codes the API answers with. Each has a message in both languages, api.error.<code>.
+var errorCodes = []string{"unauthorized", "invalid_token", "forbidden", "not_found", "invalid_json", "invalid_parameter",
+	"invalid_idempotency_key", "too_large", "idempotency_key_reused", "validation", "version_mismatch", "asset_tag_taken",
+	"has_loans", "reference_taken", "not_available", "not_lendable", "already_returned", "borrower_inactive", "unavailable", "internal"}
+
+func apiProblem(status int, code, detail string) *problem {
+	legacy := code
+	if c, ok := legacyCodes[code]; ok {
+		legacy = c
+	}
+	return &problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Error: code, Code: legacy, Detail: detail}
+}
+
+// apiLang is the language of an API answer's texts: from Accept-Language, English by default.
+func apiLang(r *http.Request) string { return i18n.Pick(r.Header.Get("Accept-Language"), "en") }
+
+// localize fills in the texts for people in lang: the message and the issues.
+func (p *problem) localize(lang string) {
+	l := i18n.For(lang)
+	p.Message = l.T("api.error." + p.Error)
+	p.Issues = nil
+	for path, key := range p.fields {
+		p.Issues = append(p.Issues, issue{Path: path, Message: l.T(key)})
+	}
+	slices.SortFunc(p.Issues, func(a, b issue) int { return strings.Compare(a.Path, b.Path) })
+}
+
+// tagged is an answer about a versioned record: it is sent with the record's version as its ETag.
+type tagged struct {
+	body    any
+	version int
+}
+
+// etagOf returns the ETag header value of a version: the version in double quotes, such as "3".
+func etagOf(version int) string { return strconv.Quote(strconv.Itoa(version)) }
 
 // apiHandler answers an API request with a status and a body to encode as JSON (a *problem for errors).
 type apiHandler func(r *http.Request, p principal) (int, any)
@@ -81,11 +134,12 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/loans/{id}/return", s.api(accessLend, s.apiReturn))
 	mux.Handle("POST /api/v1/loans/{id}/extend", s.api(accessLend, s.apiExtend))
 	mux.Handle("/api/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, apiProblem(http.StatusNotFound, "not_found", "no such API endpoint"))
+		writeProblem(w, r, apiProblem(http.StatusNotFound, "not_found", "no such API endpoint"))
 	}))
 }
 
-func writeProblem(w http.ResponseWriter, p *problem) {
+func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
+	p.localize(apiLang(r))
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(p.Status)
@@ -101,11 +155,11 @@ func (s *Server) authenticate(r *http.Request) (principal, *problem) {
 	}
 	if strings.HasPrefix(raw, store.TokenPrefix) {
 		if len(raw) > 200 {
-			return principal{}, apiProblem(http.StatusUnauthorized, "unauthorized", "the token is not valid")
+			return principal{}, apiProblem(http.StatusUnauthorized, "invalid_token", "the token is not valid")
 		}
 		t, err := s.store.APITokenBySecret(r.Context(), raw)
 		if errors.Is(err, store.ErrNotFound) {
-			return principal{}, apiProblem(http.StatusUnauthorized, "unauthorized", "the token is not valid")
+			return principal{}, apiProblem(http.StatusUnauthorized, "invalid_token", "the token is not valid")
 		}
 		if err != nil {
 			s.log.Error("API token lookup failed", "error", err)
@@ -118,14 +172,14 @@ func (s *Server) authenticate(r *http.Request) (principal, *problem) {
 		return p, nil
 	}
 	if s.cfg.SSO == nil {
-		return principal{}, apiProblem(http.StatusUnauthorized, "unauthorized", "the token is not valid")
+		return principal{}, apiProblem(http.StatusUnauthorized, "invalid_token", "the token is not valid")
 	}
 	claims, err := s.cfg.SSO.VerifyAccessToken(r.Context(), raw)
 	if err != nil {
 		if errors.Is(err, sso.ErrUnavailable) {
-			return principal{}, apiProblem(http.StatusServiceUnavailable, "sso_unavailable", "the single sign-on provider is not reachable")
+			return principal{}, apiProblem(http.StatusServiceUnavailable, "unavailable", "the single sign-on provider is not reachable")
 		}
-		return principal{}, apiProblem(http.StatusUnauthorized, "unauthorized", "the token is not valid")
+		return principal{}, apiProblem(http.StatusUnauthorized, "invalid_token", "the token is not valid")
 	}
 	user, status, key := s.linkIdentity(r, claims)
 	if key != "" {
@@ -179,6 +233,13 @@ func (k *keyLocks) lock(key string) func() {
 var idempotency keyLocks
 
 // api wraps an API handler: authentication, access, idempotency and JSON encoding.
+//
+// Idempotency: a write with an Idempotency-Key is answered once and its answer (except a 5xx, which may be
+// retried) is kept for store.IdempotencyTTL. Keys are scoped to the caller (the API token, or the person of a
+// single sign-on access token). A repeat with the same key and the same fingerprint (method, path without the
+// query, and the exact body) gets the stored answer again with Idempotent-Replayed: true; the same key with another
+// fingerprint gets 422 idempotency_key_reused. Requests with the same key wait for each other, so a retry sent
+// while the first request is still running gets its answer instead of doing the work twice.
 func (s *Server) api(need access, h apiHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, prob := s.authenticate(r)
@@ -186,11 +247,11 @@ func (s *Server) api(need access, h apiHandler) http.Handler {
 			if prob.Status == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="equipment-checkout"`)
 			}
-			writeProblem(w, prob)
+			writeProblem(w, r, prob)
 			return
 		}
 		if p.access < need {
-			writeProblem(w, apiProblem(http.StatusForbidden, "forbidden", "the token does not allow this"))
+			writeProblem(w, r, apiProblem(http.StatusForbidden, "forbidden", "the token does not allow this"))
 			return
 		}
 		key := r.Header.Get("Idempotency-Key")
@@ -199,12 +260,12 @@ func (s *Server) api(need access, h apiHandler) http.Handler {
 			return
 		}
 		if len(key) > 200 || hasControl(key, false) {
-			writeProblem(w, apiProblem(http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key: 1 to 200 characters"))
+			writeProblem(w, r, apiProblem(http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key: 1 to 200 characters"))
 			return
 		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
-			writeProblem(w, apiProblem(http.StatusRequestEntityTooLarge, "too_large", ""))
+			writeProblem(w, r, apiProblem(http.StatusRequestEntityTooLarge, "too_large", ""))
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -214,12 +275,13 @@ func (s *Server) api(need access, h apiHandler) http.Handler {
 		defer unlock()
 		prev, found, err := s.store.IdempotentResult(r.Context(), p.key, key)
 		if err != nil {
-			s.serverError(w, r, err)
+			s.log.Error("reading an idempotent answer failed", "error", err)
+			writeProblem(w, r, apiProblem(http.StatusInternalServerError, "internal", ""))
 			return
 		}
 		if found {
 			if prev.RequestHash != hash {
-				writeProblem(w, apiProblem(http.StatusUnprocessableEntity, "idempotency_key_reused",
+				writeProblem(w, r, apiProblem(http.StatusUnprocessableEntity, "idempotency_key_reused",
 					"the Idempotency-Key was used for a different request"))
 				return
 			}
@@ -228,8 +290,13 @@ func (s *Server) api(need access, h apiHandler) http.Handler {
 			if prev.Status >= 400 {
 				ct = "application/problem+json"
 			}
-			w.Header().Set("Content-Type", ct)
+			if prev.ETag != "" {
+				w.Header().Set("ETag", prev.ETag)
+			}
 			w.Header().Set("Cache-Control", "no-store")
+			if prev.Status != http.StatusNoContent {
+				w.Header().Set("Content-Type", ct)
+			}
 			w.WriteHeader(prev.Status)
 			w.Write(prev.Body)
 			return
@@ -244,26 +311,33 @@ func (s *Server) apiAnswer(w http.ResponseWriter, r *http.Request, h apiHandler,
 	status, v := h(r, p)
 	var body []byte
 	ct := "application/json"
-	if prob, ok := v.(*problem); ok {
+	etag := ""
+	switch x := v.(type) {
+	case *problem:
 		ct = "application/problem+json"
-		if prob.Type == "" {
-			prob.Type, prob.Title = "about:blank", http.StatusText(prob.Status)
-		}
+		x.localize(apiLang(r))
+	case tagged:
+		v, etag = x.body, etagOf(x.version)
 	}
 	if status != http.StatusNoContent {
 		var err error
 		if body, err = json.Marshal(v); err != nil {
-			s.serverError(w, r, err)
+			s.log.Error("encoding an API answer failed", "error", err)
+			writeProblem(w, r, apiProblem(http.StatusInternalServerError, "internal", ""))
 			return
 		}
 		body = append(body, '\n')
 	}
 	if key != "" && status < 500 {
-		if err := s.store.SaveIdempotentResult(r.Context(), p.key, key, store.IdempotentResponse{RequestHash: hash, Status: status, Body: body}); err != nil {
+		if err := s.store.SaveIdempotentResult(r.Context(), p.key, key, store.IdempotentResponse{RequestHash: hash, Status: status, Body: body,
+			ETag: etag}); err != nil {
 			s.log.Error("storing an idempotent answer failed", "error", err)
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+	}
 	if status != http.StatusNoContent {
 		w.Header().Set("Content-Type", ct)
 	}
@@ -276,10 +350,10 @@ func internalError(s *Server, err error) (int, any) {
 	return http.StatusInternalServerError, apiProblem(http.StatusInternalServerError, "internal", "")
 }
 
-// decode reads a JSON body strictly: unknown fields are an error.
+// decode reads a JSON body: one JSON object. Fields the API does not know are ignored, as the interoperability
+// standard asks, so that a client can send fields that a later version understands.
 func decode(r *http.Request, v any) *problem {
 	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
@@ -298,27 +372,44 @@ var fieldNames = map[string]string{"asset_tag": "assetTag", "name": "name", "cat
 	"serial_number": "serialNumber", "location": "location", "condition": "condition", "status": "status", "notes": "notes",
 	"external_ref": "externalRef", "reference": "reference", "group": "group", "email": "email", "due_date": "dueDate"}
 
-// validationProblem answers 422 with the errors by JSON field, in English.
+// validationProblem answers 422 validation with the invalid fields by their JSON names: as issues in the
+// language of the request, and as errors in English, as version 0.1 answered.
 func validationProblem(errs map[string]string) *problem {
 	l := i18n.For("en")
-	p := apiProblem(http.StatusUnprocessableEntity, "validation_failed", "some fields are not valid")
-	p.Errors = map[string]string{}
+	p := apiProblem(http.StatusUnprocessableEntity, "validation", "some fields are not valid")
+	p.Errors, p.fields = map[string]string{}, map[string]string{}
 	for field, key := range errs {
 		name := field
 		if n, ok := fieldNames[field]; ok {
 			name = n
 		}
-		p.Errors[name] = l.T(key)
+		p.Errors[name], p.fields[name] = l.T(key), key
 	}
 	return p
 }
 
+// page is a page of a list. nextCursor gives the next page (null on the last page); nextAfter is the same
+// position as an ID, kept for the clients of version 0.1 and deprecated.
 type page[T any] struct {
-	Items     []T     `json:"items"`
-	NextAfter *string `json:"nextAfter"`
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+	NextAfter  *string `json:"nextAfter"`
 }
 
-// paging reads limit (1 to 500, by default 100) and after (an ID).
+// encodeCursor makes the opaque cursor of a position in ID order. Clients must not read or build cursors: their
+// content may change.
+func encodeCursor(id string) string { return base64.RawURLEncoding.EncodeToString([]byte(id)) }
+
+func decodeCursor(cursor string) (string, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || !store.ValidID(string(b)) {
+		return "", false
+	}
+	return string(b), true
+}
+
+// paging reads limit (1 to 500, by default 100) and the position: cursor (a nextCursor) or, deprecated, after
+// (an ID from nextAfter).
 func paging(r *http.Request) (int, string, *problem) {
 	q := r.URL.Query()
 	limit := 100
@@ -333,10 +424,20 @@ func paging(r *http.Request) (int, string, *problem) {
 	if after != "" && !store.ValidID(after) {
 		return 0, "", apiProblem(http.StatusBadRequest, "invalid_parameter", "after: an ID from nextAfter")
 	}
+	if c := q.Get("cursor"); c != "" {
+		if after != "" {
+			return 0, "", apiProblem(http.StatusBadRequest, "invalid_parameter", "give cursor or after, not both")
+		}
+		id, ok := decodeCursor(c)
+		if !ok {
+			return 0, "", apiProblem(http.StatusBadRequest, "invalid_parameter", "cursor: a nextCursor value")
+		}
+		after = id
+	}
 	return limit, after, nil
 }
 
-// pageOf cuts a list read with limit+1 rows to limit and gives the next page's start.
+// pageOf cuts a list read with limit+1 rows to limit and gives the next page's position.
 func pageOf[T any](items []T, limit int, id func(T) string) page[T] {
 	p := page[T]{Items: items}
 	if p.Items == nil {
@@ -345,7 +446,8 @@ func pageOf[T any](items []T, limit int, id func(T) string) page[T] {
 	if len(items) > limit {
 		p.Items = items[:limit]
 		next := id(items[limit-1])
-		p.NextAfter = &next
+		cursor := encodeCursor(next)
+		p.NextAfter, p.NextCursor = &next, &cursor
 	}
 	return p
 }
@@ -408,7 +510,7 @@ func (s *Server) apiGetEquipment(r *http.Request, _ principal) (int, any) {
 	if prob != nil {
 		return prob.Status, prob
 	}
-	return http.StatusOK, webhooks.EquipmentOf(e)
+	return http.StatusOK, tagged{webhooks.EquipmentOf(e), e.Version}
 }
 
 // equipmentBody is the body of POST and PATCH: on PATCH, missing fields keep their values.
@@ -448,7 +550,7 @@ func (b equipmentBody) apply(in *store.EquipmentInput) {
 	}
 }
 
-func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, version, before int, in store.EquipmentInput) (int, any) {
+func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, version int, in store.EquipmentInput) (int, any) {
 	set, _, err := s.categorySet(r)
 	if err != nil {
 		return internalError(s, err)
@@ -457,11 +559,11 @@ func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, versi
 		return http.StatusUnprocessableEntity, validationProblem(errs)
 	}
 	var e store.Equipment
-	status, typ := http.StatusCreated, webhooks.EquipmentCreated
+	status := http.StatusCreated
 	if id == "" {
 		e, err = s.store.CreateEquipment(r.Context(), in, p.actor)
 	} else {
-		status, typ = http.StatusOK, webhooks.EquipmentUpdated
+		status = http.StatusOK
 		e, err = s.store.UpdateEquipment(r.Context(), id, version, in, p.actor)
 	}
 	switch {
@@ -475,10 +577,7 @@ func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, versi
 	case err != nil:
 		return internalError(s, err)
 	}
-	if status == http.StatusCreated || e.Version != before {
-		s.publishEquipment(r, typ, e)
-	}
-	return status, webhooks.EquipmentOf(e)
+	return status, tagged{webhooks.EquipmentOf(e), e.Version}
 }
 
 func (s *Server) apiCreateEquipment(r *http.Request, p principal) (int, any) {
@@ -488,7 +587,7 @@ func (s *Server) apiCreateEquipment(r *http.Request, p principal) (int, any) {
 	}
 	in := store.EquipmentInput{Condition: domain.ConditionGood, Status: domain.StatusActive}
 	b.apply(&in)
-	return s.saveAPIEquipment(r, p, "", 0, 0, in)
+	return s.saveAPIEquipment(r, p, "", 0, in)
 }
 
 func (s *Server) apiUpdateEquipment(r *http.Request, p principal) (int, any) {
@@ -500,11 +599,12 @@ func (s *Server) apiUpdateEquipment(r *http.Request, p principal) (int, any) {
 	if prob := decode(r, &b); prob != nil {
 		return prob.Status, prob
 	}
+	// If-Match holds the ETag of the version read ("3"); * matches any version.
 	version := 0
-	if m := strings.Trim(r.Header.Get("If-Match"), `"W/ `); m != "" {
+	if m := strings.Trim(r.Header.Get("If-Match"), `"W/ `); m != "" && m != "*" {
 		n, err := strconv.Atoi(m)
 		if err != nil || n < 1 {
-			return http.StatusBadRequest, apiProblem(http.StatusBadRequest, "invalid_parameter", `If-Match: the item's version, such as "3"`)
+			return http.StatusBadRequest, apiProblem(http.StatusBadRequest, "invalid_parameter", `If-Match: the item's ETag, such as "3"`)
 		}
 		version = n
 	}
@@ -514,7 +614,7 @@ func (s *Server) apiUpdateEquipment(r *http.Request, p principal) (int, any) {
 	in := store.EquipmentInput{AssetTag: e.AssetTag, Name: e.Name, CategoryID: e.CategoryID, Description: e.Description,
 		SerialNumber: e.SerialNumber, Location: e.Location, Condition: e.Condition, Status: e.Status, Notes: e.Notes, ExternalRef: e.ExternalRef}
 	b.apply(&in)
-	return s.saveAPIEquipment(r, p, e.ID, version, e.Version, in)
+	return s.saveAPIEquipment(r, p, e.ID, version, in)
 }
 
 func (s *Server) apiDeleteEquipment(r *http.Request, p principal) (int, any) {
@@ -530,9 +630,6 @@ func (s *Server) apiDeleteEquipment(r *http.Request, p principal) (int, any) {
 		return http.StatusNotFound, apiProblem(http.StatusNotFound, "not_found", "no such item")
 	case err != nil:
 		return internalError(s, err)
-	}
-	if !e.Demo {
-		s.publish(r, webhooks.EquipmentDeleted, e.ID, map[string]any{"id": e.ID, "assetTag": e.AssetTag})
 	}
 	return http.StatusNoContent, nil
 }
@@ -580,7 +677,13 @@ func (s *Server) apiCategories(r *http.Request, _ principal) (int, any) {
 			out[i].LoanDays = &n
 		}
 	}
-	return http.StatusOK, map[string]any{"items": out}
+	// All categories fit on one page: nextCursor is always null, as on the last page of the other lists.
+	return http.StatusOK, categoryPage{Items: out}
+}
+
+type categoryPage struct {
+	Items      []apiCategory `json:"items"`
+	NextCursor *string       `json:"nextCursor"`
 }
 
 // --- borrowers ---
@@ -824,7 +927,6 @@ func (s *Server) apiCheckout(r *http.Request, p principal) (int, any) {
 	case err != nil:
 		return internalError(s, err)
 	}
-	s.publishLoan(r, webhooks.LoanCheckedOut, l)
 	return http.StatusCreated, webhooks.LoanOf(l, today)
 }
 
@@ -862,7 +964,6 @@ func (s *Server) apiReturn(r *http.Request, p principal) (int, any) {
 	if err != nil {
 		return internalError(s, err)
 	}
-	s.publishLoan(r, webhooks.LoanReturned, done)
 	return http.StatusOK, webhooks.LoanOf(done, s.today())
 }
 
@@ -893,9 +994,6 @@ func (s *Server) apiExtend(r *http.Request, p principal) (int, any) {
 	}
 	if err != nil {
 		return internalError(s, err)
-	}
-	if done.DueDate != l.DueDate {
-		s.publishLoan(r, webhooks.LoanExtended, done)
 	}
 	return http.StatusOK, webhooks.LoanOf(done, today)
 }

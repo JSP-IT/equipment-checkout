@@ -271,8 +271,8 @@ func TestLoanStatesAndCounts(t *testing.T) {
 	if err != nil || len(overdue) != 1 {
 		t.Fatalf("overdue to notify: %d %v", len(overdue), err)
 	}
-	if err := st.MarkOverdueNotified(ctx, overdue[0].ID, overdue[0].DueDate); err != nil {
-		t.Fatal(err)
+	if n, err := st.NotifyOverdue(ctx, today); err != nil || n != 1 {
+		t.Fatalf("notified %d: %v", n, err)
 	}
 	if again, _ := st.OverdueToNotify(ctx, today); len(again) != 0 {
 		t.Error("an overdue loan is notified twice")

@@ -3,6 +3,7 @@
 *.db
 *.db-shm
 *.db-wal
+webhook-secrets.key
 /dist/
 /equipment-checkout
 /equipment-checkout.exe

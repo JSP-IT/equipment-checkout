@@ -11,7 +11,6 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
-	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
 
 // maxListRows limits the loan list on a page; the CSV export has all of them.
@@ -159,10 +158,9 @@ func (s *Server) loanReturn(w http.ResponseWriter, r *http.Request, req *request
 		f.Errors["return_note"] = "error.too_long"
 	}
 	if len(f.Errors) == 0 {
-		done, err := s.store.Return(r.Context(), l.ID, domain.Condition(f.Condition), f.Note, req.actor())
+		_, err := s.store.Return(r.Context(), l.ID, domain.Condition(f.Condition), f.Note, req.actor())
 		switch {
 		case err == nil:
-			s.publishLoan(r, webhooks.LoanReturned, done)
 			redirect(w, r, back(r, l)+"?notice=returned")
 			return
 		case errors.Is(err, store.ErrAlreadyReturned):
@@ -202,12 +200,9 @@ func (s *Server) loanExtend(w http.ResponseWriter, r *http.Request, req *request
 		f.Errors["due_date"] = "error.due_date"
 	}
 	if len(f.Errors) == 0 {
-		done, err := s.store.Extend(r.Context(), l.ID, due, req.actor())
+		_, err := s.store.Extend(r.Context(), l.ID, due, req.actor())
 		switch {
 		case err == nil:
-			if done.DueDate != l.DueDate {
-				s.publishLoan(r, webhooks.LoanExtended, done)
-			}
 			redirect(w, r, "/loans/"+l.ID+"?notice=extended")
 			return
 		case errors.Is(err, store.ErrAlreadyReturned):

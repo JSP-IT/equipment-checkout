@@ -101,12 +101,16 @@ type config struct {
 	SMTP          reminders.SMTPConfig
 	ReminderEvery time.Duration
 	WebhookEvery  time.Duration
-	SSO           sso.Config // single sign-on; on when SSO.Issuer is set
-	SSOName       string
-	LocalLogin    bool
-	SuiteURL      string
-	LogLevel      slog.Level
-	DemoData      bool
+	// WebhooksAllowPrivate allows webhook endpoints in private networks (WEBHOOKS_ALLOW_PRIVATE_NETWORKS).
+	WebhooksAllowPrivate bool
+	// SecretsKeyFile holds the key that encrypts the webhook secrets (WEBHOOK_SECRETS_KEY_FILE).
+	SecretsKeyFile string
+	SSO            sso.Config // single sign-on; on when SSO.Issuer is set
+	SSOName        string
+	LocalLogin     bool
+	SuiteURL       string
+	LogLevel       slog.Level
+	DemoData       bool
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -181,6 +185,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	c.ReminderEvery = time.Duration(number("REMINDER_INTERVAL_MINUTES", 60, 5, 24*60)) * time.Minute
 	c.WebhookEvery = time.Duration(number("WEBHOOK_INTERVAL_SECONDS", 15, 5, 3600)) * time.Second
+	c.WebhooksAllowPrivate = boolean("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", false)
+	c.SecretsKeyFile = get("WEBHOOK_SECRETS_KEY_FILE", filepath.Join(filepath.Dir(c.DatabasePath), "webhook-secrets.key"))
 
 	// Single sign-on (JSP-IT Business Suite integration contract 1).
 	c.SSO.Issuer = strings.TrimRight(get("OIDC_ISSUER", ""), "/")
@@ -248,6 +254,23 @@ func openStore(cfg config) (*store.Store, error) {
 	return store.Open(cfg.DatabasePath)
 }
 
+// useSecretsKey turns on the encryption of the webhook secrets with the key file, which is made at the first start,
+// and encrypts the secrets stored without it.
+func useSecretsKey(ctx context.Context, cfg config, st *store.Store, log *slog.Logger) error {
+	key, err := store.LoadOrCreateKeyFile(cfg.SecretsKeyFile)
+	if err != nil {
+		return fmt.Errorf("webhook secrets key: %w", err)
+	}
+	n, err := st.UseSecretKey(ctx, key)
+	if err != nil {
+		return fmt.Errorf("webhook secrets key: %w", err)
+	}
+	if n > 0 {
+		log.Info("encrypted the stored webhook secrets", "endpoints", n)
+	}
+	return nil
+}
+
 // bootstrap creates the first administrator and the default categories in a new database.
 func bootstrap(ctx context.Context, cfg config, st *store.Store, log *slog.Logger) error {
 	n, err := st.CountUsers(ctx)
@@ -307,6 +330,9 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+	if err := useSecretsKey(ctx, cfg, st, log); err != nil {
+		return err
+	}
 	if err := bootstrap(ctx, cfg, st, log); err != nil {
 		return err
 	}
@@ -324,7 +350,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	hooks := &webhooks.Publisher{Store: st, Source: webhooks.Source(installation)}
+	// Every change records its events in its own transaction from here on.
+	hooks := &webhooks.Publisher{Store: st, Source: webhooks.Source(installation), Location: time.Local}
+	hooks.Attach()
+	guard := webhooks.Guard{AllowPrivateNetworks: cfg.WebhooksAllowPrivate}
+	if guard.AllowPrivateNetworks {
+		log.Warn("webhook endpoints in private networks are allowed (WEBHOOKS_ALLOW_PRIVATE_NETWORKS)")
+	}
 
 	var mailer reminders.Mailer
 	var scheduler *reminders.Scheduler
@@ -337,7 +369,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	} else {
 		log.Warn("email reminders off: SMTP_HOST is not set")
 	}
-	dispatcher := &webhooks.Dispatcher{Store: st, UserAgent: "equipment-checkout/" + version, Logger: log}
+	dispatcher := &webhooks.Dispatcher{Store: st, Guard: guard, UserAgent: "equipment-checkout/" + version, Logger: log}
 	go dispatcher.Loop(ctx, cfg.WebhookEvery)
 	go maintain(ctx, st, hooks, cfg, log)
 
@@ -348,7 +380,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	srv, err := web.New(web.Config{CookieSecure: cfg.CookieSecure, TrustProxy: cfg.TrustProxy, SessionIdle: cfg.SessionIdle,
 		SessionMax: cfg.SessionMax, Location: time.Local, DefaultLang: cfg.DefaultLang, BaseURL: cfg.BaseURL, Version: version,
-		SSO: ssoClient, NoLocalLogin: !cfg.LocalLogin, SSOProviderName: cfg.SSOName, SuiteURL: cfg.SuiteURL},
+		SSO: ssoClient, NoLocalLogin: !cfg.LocalLogin, SSOProviderName: cfg.SSOName, SuiteURL: cfg.SuiteURL, WebhookGuard: guard},
 		st, mailer, scheduler, hooks, log)
 	if err != nil {
 		return err

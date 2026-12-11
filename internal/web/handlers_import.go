@@ -14,7 +14,6 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/i18n"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
-	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
 
 // CSV export and import. The exported files open right in Excel with Finnish and English settings and can be
@@ -295,9 +294,6 @@ func (s *Server) importPost(w http.ResponseWriter, r *http.Request, req *request
 		default:
 			d.Done = &res
 			d.CSV, d.Rows = "", nil
-			if d.Kind == "equipment" {
-				s.publishImported(r, res)
-			}
 		}
 	}
 	p := s.page(r, req, "import", req.l.T("import.title"), d)
@@ -305,23 +301,6 @@ func (s *Server) importPost(w http.ResponseWriter, r *http.Request, req *request
 		p.Error = req.l.T("import.failed")
 	}
 	s.render(w, r, status, "import", p)
-}
-
-// publishImported records the events of the items an import created or changed.
-func (s *Server) publishImported(r *http.Request, res store.ImportResult) {
-	for _, list := range []struct {
-		typ string
-		ids []string
-	}{{webhooks.EquipmentCreated, res.CreatedIDs}, {webhooks.EquipmentUpdated, res.UpdatedIDs}} {
-		for _, id := range list.ids {
-			e, err := s.store.EquipmentByID(r.Context(), id)
-			if err != nil {
-				s.log.Error("reading an imported item failed", "error", err)
-				continue
-			}
-			s.publishEquipment(r, list.typ, e)
-		}
-	}
 }
 
 func storeErrorKey(err error) string {

@@ -57,7 +57,7 @@ func (s *Server) webhookListData(r *http.Request) (webhookListData, error) {
 	return webhookListData{Endpoints: list, Types: webhooks.Types, Form: webhookForm{Active: true}}, err
 }
 
-func readWebhookForm(r *http.Request) webhookForm {
+func (s *Server) readWebhookForm(r *http.Request) webhookForm {
 	r.ParseForm()
 	f := webhookForm{URL: strings.TrimSpace(r.PostFormValue("url")), Description: strings.TrimSpace(r.PostFormValue("description")),
 		Active: r.PostFormValue("active") == "on", Errors: map[string]string{}}
@@ -66,7 +66,7 @@ func readWebhookForm(r *http.Request) webhookForm {
 			f.Events = append(f.Events, t)
 		}
 	}
-	if err := webhooks.CheckURL(f.URL); err != nil {
+	if err := s.cfg.WebhookGuard.CheckURL(f.URL); err != nil {
 		f.Errors["url"] = "error.webhook_url"
 	}
 	if tooLong(f.Description, 200) || hasControl(f.Description, false) {
@@ -80,7 +80,7 @@ func (s *Server) webhookCreate(w http.ResponseWriter, r *http.Request, req *requ
 		s.forbidden(w, r, req)
 		return
 	}
-	f := readWebhookForm(r)
+	f := s.readWebhookForm(r)
 	f.Active = true
 	d, err := s.webhookListData(r)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *Server) webhookUpdate(w http.ResponseWriter, r *http.Request, req *requ
 	if !ok {
 		return
 	}
-	f := readWebhookForm(r)
+	f := s.readWebhookForm(r)
 	f.ID = e.ID
 	if len(f.Errors) > 0 {
 		d, err := s.webhookShowData(r, e)

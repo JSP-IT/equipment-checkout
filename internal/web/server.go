@@ -50,6 +50,8 @@ type Config struct {
 	SSOProviderName string
 	// SuiteURL is the JSP-IT Business Suite dashboard, linked from the header; empty hides the link.
 	SuiteURL string
+	// WebhookGuard checks webhook endpoint addresses when they are saved.
+	WebhookGuard webhooks.Guard
 }
 
 // Server handles HTTP requests.
@@ -67,7 +69,8 @@ type Server struct {
 	Now       func() time.Time
 }
 
-// New builds a server. hooks may be nil: then no webhook events are recorded.
+// New builds a server. hooks sends test events to webhook endpoints; the events of changes are recorded by the
+// store, with the Publisher attached to it (Publisher.Attach). hooks may be nil: then no test events are sent.
 func New(cfg Config, st *store.Store, mailer reminders.Mailer, scheduler *reminders.Scheduler, hooks *webhooks.Publisher, log *slog.Logger) (*Server, error) {
 	if cfg.Location == nil {
 		cfg.Location = time.Local

@@ -1,6 +1,7 @@
 // Package webhooks sends the register's events to other systems: CloudEvents 1.0 JSON documents (structured
 // mode), delivered with the Standard Webhooks headers and signature, retried with exponential backoff for about a
-// day.
+// day, as the JSP-IT interoperability standard 1.0.0 describes. The events of a change are recorded in the change's
+// own database transaction (see store/outbox.go) and sent afterwards by the Dispatcher.
 package webhooks
 
 import (
@@ -13,24 +14,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
 // App is the app's ID in event types and sources.
 const App = "equipment-checkout"
 
-// Event types: fi.jsp-it.<app>.<entity>.<action>.v1.
+// Event types: fi.jsp-it.<app>.<entity>.<action>.v1, with lowercase words joined by hyphens.
 const (
 	EquipmentCreated = "fi.jsp-it.equipment-checkout.equipment.created.v1"
 	EquipmentUpdated = "fi.jsp-it.equipment-checkout.equipment.updated.v1"
 	EquipmentDeleted = "fi.jsp-it.equipment-checkout.equipment.deleted.v1"
-	LoanCheckedOut   = "fi.jsp-it.equipment-checkout.loan.checked_out.v1"
+	LoanCheckedOut   = "fi.jsp-it.equipment-checkout.loan.checked-out.v1"
 	LoanReturned     = "fi.jsp-it.equipment-checkout.loan.returned.v1"
 	LoanExtended     = "fi.jsp-it.equipment-checkout.loan.extended.v1"
 	LoanOverdue      = "fi.jsp-it.equipment-checkout.loan.overdue.v1"
@@ -65,15 +65,71 @@ type Event struct {
 // Source returns the events' source for an installation: urn:jsp-it:equipment-checkout:<installation id>.
 func Source(installationID string) string { return "urn:jsp-it:" + App + ":" + installationID }
 
-// Publisher records events for delivery. A nil Publisher records nothing.
+// Publisher makes the register's events. A nil Publisher makes none.
 type Publisher struct {
 	Store  *store.Store
 	Source string
-	Now    func() time.Time
+	// Location is the register's time zone, for the loans' state in the events; nil is time.Local.
+	Location *time.Location
+	Now      func() time.Time
 }
 
-// Publish records an event about subject (a record ID) for every endpoint that wants it. Errors are returned for
-// logging; the change the event is about has been made already.
+// Attach makes the store record the event of every change in the change's transaction, with this publisher.
+func (p *Publisher) Attach() {
+	if p != nil {
+		p.Store.SetEventMaker(p.Event)
+	}
+}
+
+func (p *Publisher) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+// Event turns a stored change into its event (a store.EventMaker).
+func (p *Publisher) Event(c store.Change) (*store.OutboxEvent, error) {
+	today := c.Today
+	if today.IsZero() {
+		loc := p.Location
+		if loc == nil {
+			loc = time.Local
+		}
+		today = domain.DateOf(p.now(), loc)
+	}
+	switch c.Kind {
+	case store.ChangeEquipmentCreated:
+		return p.event(EquipmentCreated, c.Equipment.ID, EquipmentOf(c.Equipment))
+	case store.ChangeEquipmentUpdated:
+		return p.event(EquipmentUpdated, c.Equipment.ID, EquipmentOf(c.Equipment))
+	case store.ChangeEquipmentDeleted:
+		return p.event(EquipmentDeleted, c.Equipment.ID, DeletedEquipment{ID: c.Equipment.ID, AssetTag: c.Equipment.AssetTag})
+	case store.ChangeLoanCheckedOut:
+		return p.event(LoanCheckedOut, c.Loan.ID, LoanOf(c.Loan, today))
+	case store.ChangeLoanReturned:
+		return p.event(LoanReturned, c.Loan.ID, LoanOf(c.Loan, today))
+	case store.ChangeLoanExtended:
+		return p.event(LoanExtended, c.Loan.ID, LoanOf(c.Loan, today))
+	case store.ChangeLoanOverdue:
+		return p.event(LoanOverdue, c.Loan.ID, LoanOf(c.Loan, today))
+	}
+	return nil, fmt.Errorf("no event for the change %q", c.Kind)
+}
+
+// event builds an event: a new ID, the time now in UTC and the data as JSON.
+func (p *Publisher) event(typ, subject string, data any) (*store.OutboxEvent, error) {
+	ev := Event{SpecVersion: "1.0", ID: store.NewID(), Source: p.Source, Type: typ, Time: p.now().UTC().Format(time.RFC3339),
+		Subject: subject, DataContentType: "application/json", Data: data}
+	body, err := json.Marshal(ev)
+	if err != nil {
+		return nil, err
+	}
+	return &store.OutboxEvent{ID: ev.ID, Type: typ, Subject: subject, Payload: body}, nil
+}
+
+// Publish records an event that is not about a stored change for every active endpoint that wants it. The events
+// of changes are recorded by the store, in the change's transaction.
 func (p *Publisher) Publish(ctx context.Context, typ, subject string, data any) error {
 	return p.publish(ctx, typ, subject, data, "")
 }
@@ -87,18 +143,21 @@ func (p *Publisher) publish(ctx context.Context, typ, subject string, data any, 
 	if p == nil {
 		return nil
 	}
-	now := time.Now
-	if p.Now != nil {
-		now = p.Now
-	}
-	ev := Event{SpecVersion: "1.0", ID: store.NewID(), Source: p.Source, Type: typ, Time: now().UTC().Format(time.RFC3339),
-		Subject: subject, DataContentType: "application/json", Data: data}
-	body, err := json.Marshal(ev)
+	ev, err := p.event(typ, subject, data)
 	if err != nil {
 		return err
 	}
-	_, err = p.Store.EnqueueWebhook(ctx, ev.ID, typ, subject, body, endpointID)
+	_, err = p.Store.EnqueueWebhook(ctx, *ev, endpointID)
 	return err
+}
+
+// PublishOverdue records a loan.overdue event for each open loan that has become overdue on today, once per due
+// date (see store.NotifyOverdue). It returns the number of loans.
+func (p *Publisher) PublishOverdue(ctx context.Context, today domain.Date) (int, error) {
+	if p == nil {
+		return 0, nil
+	}
+	return p.Store.NotifyOverdue(ctx, today)
 }
 
 // SecretPrefix starts every signing secret, as in the Standard Webhooks specification.
@@ -122,7 +181,7 @@ func secretKey(secret string) ([]byte, error) {
 }
 
 // Sign returns the webhook-signature header value: v1, and the base64 HMAC-SHA256 of "id.timestamp.body" with
-// the secret's key.
+// the secret's key. The secret may be given with or without the whsec_ prefix.
 func Sign(secret, id string, timestamp int64, body []byte) (string, error) {
 	key, err := secretKey(secret)
 	if err != nil {
@@ -157,31 +216,4 @@ func Verify(secret, id, timestamp, signatures string, body []byte, now time.Time
 		}
 	}
 	return errors.New("no matching signature")
-}
-
-// CheckURL checks an endpoint address: https, or http only to this computer (for tests and local receivers);
-// no user name or password in it.
-func CheckURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || len(raw) > 500 {
-		return errors.New("not a valid address")
-	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		if isLoopback(u.Hostname()) {
-			return nil
-		}
-		return errors.New("use https")
-	}
-	return errors.New("use https")
-}
-
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }

@@ -1,24 +1,106 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
-// The JSON schemas of the events in docs/events are part of the documented contract: every event the register
-// sends must match its schema, and every event type must have one.
-func TestEventsMatchTheirSchemas(t *testing.T) {
+// Every event the register sends is checked with a JSON Schema 2020-12 validator against two schemas: the
+// interoperability standard's event envelope (docs/events/standard/event.schema.json with common.schema.json,
+// copied from the standard 1.0.0), and the register's own schema of the event type (docs/events), which also fixes
+// the data. The events are made the way the register makes them: by the store's changes, in their transactions.
+
+var eventsDir = filepath.Join("..", "..", "docs", "events")
+
+// compileSchema compiles the schema in file, with the other files as the resources it refers to.
+func compileSchema(t *testing.T, file string, refs ...string) *jsonschema.Schema {
+	t.Helper()
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	c.AssertFormat()
+	for _, f := range append([]string{file}, refs...) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		abs, err := filepath.Abs(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.AddResource(abs, doc); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	abs, _ := filepath.Abs(file)
+	s, err := c.Compile(abs)
+	if err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	return s
+}
+
+// standardEventSchema is the standard's event envelope.
+func standardEventSchema(t *testing.T) *jsonschema.Schema {
+	return compileSchema(t, filepath.Join(eventsDir, "standard", "event.schema.json"), filepath.Join(eventsDir, "standard", "common.schema.json"))
+}
+
+// typeSchema is the register's schema of an event type, by its file name: loan.checked-out for
+// fi.jsp-it.equipment-checkout.loan.checked-out.v1.
+func typeSchema(t *testing.T, eventType string) *jsonschema.Schema {
+	name := strings.TrimPrefix(eventType, "fi.jsp-it."+App+".")
+	return compileSchema(t, filepath.Join(eventsDir, name+".schema.json"))
+}
+
+func instance(t *testing.T, payload []byte) any {
+	t.Helper()
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// checkEvent validates an event's exact bytes against both schemas and the rule that a schema cannot express:
+// the app ID in the source and in the type agree.
+func checkEvent(t *testing.T, standard *jsonschema.Schema, payload []byte) []string {
+	t.Helper()
+	var problems []string
+	v := instance(t, payload)
+	if err := standard.Validate(v); err != nil {
+		problems = append(problems, "standard: "+err.Error())
+	}
+	var ev Event
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		return append(problems, err.Error())
+	}
+	if !strings.HasPrefix(ev.Source, "urn:jsp-it:"+App+":") || !strings.HasPrefix(ev.Type, "fi.jsp-it."+App+".") {
+		problems = append(problems, "source and type name other apps: "+ev.Source+" "+ev.Type)
+	}
+	if _, err := os.Stat(filepath.Join(eventsDir, strings.TrimPrefix(ev.Type, "fi.jsp-it."+App+".")+".schema.json")); err != nil {
+		return append(problems, "no schema for "+ev.Type)
+	}
+	if err := typeSchema(t, ev.Type).Validate(v); err != nil {
+		problems = append(problems, ev.Type+": "+err.Error())
+	}
+	return problems
+}
+
+func TestEventsMatchTheStandardAndTheirSchemas(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -36,70 +118,47 @@ func TestEventsMatchTheirSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub := &Publisher{Store: st, Source: Source(installation), Now: func() time.Time { return now }}
-	publish := func(typ, subject string, data any) {
+	pub := &Publisher{Store: st, Source: Source(installation), Location: time.UTC, Now: func() time.Time { return now }}
+	pub.Attach()
+	must := func(err error) {
 		t.Helper()
-		if err := pub.Publish(ctx, typ, subject, data); err != nil {
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	catID, err := st.SaveCategory(ctx, store.Category{Name: "Tools", LoanDays: 3}, store.SystemActor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(err)
 	drill, err := st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "TL-1", Name: "Cordless drill", CategoryID: catID,
 		Condition: domain.ConditionGood, Status: domain.StatusActive, ExternalRef: "INV-1"}, store.SystemActor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(err)
 	tent, err := st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "EV-1", Name: "Tent", Condition: domain.ConditionNew,
-		Status: domain.StatusActive}, store.SystemActor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	publish(EquipmentCreated, drill.ID, EquipmentOf(drill))
-	publish(EquipmentCreated, tent.ID, EquipmentOf(tent)) // without a category
+		Status: domain.StatusActive}, store.SystemActor) // without a category
+	must(err)
 	b, err := st.CreateBorrower(ctx, store.BorrowerInput{Name: "Scout Group", Active: true}, store.SystemActor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(err)
 	l, err := st.Checkout(ctx, store.CheckoutInput{EquipmentID: drill.ID, BorrowerID: b.ID, DueDate: today.AddDays(1), ExternalRef: "BK-7"}, store.SystemActor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	publish(LoanCheckedOut, l.ID, LoanOf(l, today))
-	onLoan, _ := st.EquipmentByID(ctx, drill.ID)
-	publish(EquipmentUpdated, drill.ID, EquipmentOf(onLoan)) // with the open loan
-	if l, err = st.Extend(ctx, l.ID, today.AddDays(2), store.SystemActor); err != nil {
-		t.Fatal(err)
-	}
-	publish(LoanExtended, l.ID, LoanOf(l, today))
-	publish(LoanOverdue, l.ID, LoanOf(l, today.AddDays(3)))
-	if l, err = st.Return(ctx, l.ID, domain.ConditionFair, "", store.SystemActor); err != nil {
-		t.Fatal(err)
-	}
-	publish(LoanReturned, l.ID, LoanOf(l, today))
-	publish(EquipmentDeleted, tent.ID, map[string]any{"id": tent.ID, "assetTag": tent.AssetTag}) // as the handlers send it
+	must(err)
+	_, err = st.UpdateEquipment(ctx, drill.ID, 0, store.EquipmentInput{AssetTag: "TL-1", Name: "Cordless drill", CategoryID: catID,
+		Location: "Van 2", Condition: domain.ConditionGood, Status: domain.StatusActive, ExternalRef: "INV-1"}, store.SystemActor) // with the open loan
+	must(err)
+	_, err = st.Extend(ctx, l.ID, today.AddDays(2), store.SystemActor)
+	must(err)
+	_, err = pub.PublishOverdue(ctx, today.AddDays(3))
+	must(err)
+	_, err = st.Return(ctx, l.ID, domain.ConditionFair, "", store.SystemActor)
+	must(err)
+	must(st.DeleteEquipment(ctx, tent.ID, store.SystemActor))
 	eps, _ := st.WebhookEndpoints(ctx)
-	if err := pub.PublishTest(ctx, eps[0].ID, map[string]any{"message": "This is a test event from Equipment Checkout."}); err != nil {
-		t.Fatal(err)
-	}
+	must(pub.PublishTest(ctx, eps[0].ID, map[string]any{"message": "This is a test event from Equipment Checkout."}))
 
 	deliveries, err := st.WebhookDeliveries(ctx, eps[0].ID, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(err)
+	standard := standardEventSchema(t)
 	seen := map[string]bool{}
 	for _, d := range deliveries {
-		name := strings.TrimSuffix(strings.TrimPrefix(d.EventType, "fi.jsp-it."+App+"."), ".v1")
-		schema := loadSchema(t, name)
-		var ev any
-		if err := json.Unmarshal(d.Payload, &ev); err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range validate(schema, schema, ev, "event") {
-			t.Errorf("%s: %s", d.EventType, e)
+		for _, p := range checkEvent(t, standard, d.Payload) {
+			t.Errorf("%s: %s", d.EventType, p)
 		}
 		seen[d.EventType] = true
 	}
@@ -108,162 +167,54 @@ func TestEventsMatchTheirSchemas(t *testing.T) {
 			t.Errorf("no event of type %s was checked", typ)
 		}
 	}
-	files, _ := filepath.Glob(filepath.Join("..", "..", "docs", "events", "*.schema.json"))
+	files, _ := filepath.Glob(filepath.Join(eventsDir, "*.schema.json"))
 	if len(files) != len(Types)+1 {
 		t.Errorf("%d schema files for %d event types", len(files), len(Types)+1)
 	}
 }
 
-func TestSchemaCheckFindsMismatches(t *testing.T) {
-	s := loadSchema(t, "loan.returned")
-	for name, ev := range map[string]string{
-		"extra field":  `{"specversion":"1.0","id":"x","extra":1}`,
-		"wrong const":  `{"specversion":"0.3"}`,
-		"wrong type":   `{"data":{"daysOverdue":"3"}}`,
-		"bad enum":     `{"data":{"state":"lost"}}`,
-		"bad format":   `{"time":"yesterday"}`,
-		"bad oneOf":    `{"data":{"returnCondition":"broken"}}`,
-		"missing data": `{}`,
+// TestSchemasRefuseWrongEvents makes sure that the checks above can fail.
+func TestSchemasRefuseWrongEvents(t *testing.T) {
+	standard := standardEventSchema(t)
+	valid := map[string]any{"specversion": "1.0", "id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+		"source": "urn:jsp-it:equipment-checkout:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77", "type": LoanReturned,
+		"time": "2026-12-09T08:30:00Z", "subject": "9a7e2c51-0f1b-4d1e-8c55-3a8f0e2b6d41", "datacontenttype": "application/json",
+		"data": map[string]any{"id": "9a7e2c51-0f1b-4d1e-8c55-3a8f0e2b6d41",
+			"equipment": map[string]any{"id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "assetTag": "TL-1", "name": "Drill"},
+			"borrower":  map[string]any{"id": "2c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"}, "checkedOutAt": "2026-12-01T08:00:00Z",
+			"dueDate": "2026-12-08", "returnedAt": "2026-12-09T08:30:00Z", "state": "returned", "daysOverdue": 0,
+			"returnCondition": "fair", "externalRef": ""}}
+	encode := func(change func(map[string]any)) []byte {
+		raw, _ := json.Marshal(valid)
+		var ev map[string]any
+		json.Unmarshal(raw, &ev)
+		if change != nil {
+			change(ev)
+		}
+		out, _ := json.Marshal(ev)
+		return out
+	}
+	if p := checkEvent(t, standard, encode(nil)); len(p) != 0 {
+		t.Fatalf("the valid event is refused: %v", p)
+	}
+	data := func(ev map[string]any) map[string]any { return ev["data"].(map[string]any) }
+	for name, change := range map[string]func(map[string]any){
+		"wrong specversion":       func(ev map[string]any) { ev["specversion"] = "0.3" },
+		"underscore in the type":  func(ev map[string]any) { ev["type"] = "fi.jsp-it.equipment-checkout.loan.checked_out.v1" },
+		"unversioned type":        func(ev map[string]any) { ev["type"] = "fi.jsp-it.equipment-checkout.loan.returned" },
+		"local time":              func(ev map[string]any) { ev["time"] = "2026-12-09T10:30:00+02:00" },
+		"missing subject":         func(ev map[string]any) { delete(ev, "subject") },
+		"URL as source":           func(ev map[string]any) { ev["source"] = "https://checkout.example.com" },
+		"another app's source":    func(ev map[string]any) { ev["source"] = "urn:jsp-it:handover-log:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77" },
+		"extension of wrong type": func(ev map[string]any) { ev["traceparent"] = map[string]any{} },
+		"wrong data type":         func(ev map[string]any) { data(ev)["daysOverdue"] = "3" },
+		"bad enum":                func(ev map[string]any) { data(ev)["state"] = "lost" },
+		"bad oneOf":               func(ev map[string]any) { data(ev)["returnCondition"] = "broken" },
+		"extra data field":        func(ev map[string]any) { data(ev)["borrowerEmail"] = "someone@example.com" },
+		"bad date":                func(ev map[string]any) { data(ev)["dueDate"] = "8.12.2026" },
 	} {
-		var v any
-		json.Unmarshal([]byte(ev), &v)
-		if len(validate(s, s, v, "event")) == 0 {
+		if p := checkEvent(t, standard, encode(change)); len(p) == 0 {
 			t.Errorf("%s: no problem found", name)
 		}
 	}
-}
-
-func loadSchema(t *testing.T, name string) map[string]any {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "events", name+".v1.schema.json"))
-	if err != nil {
-		t.Fatalf("no schema: %v", err)
-	}
-	var s map[string]any
-	if err := json.Unmarshal(b, &s); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return s
-}
-
-// validate checks v against the parts of JSON Schema that the event schemas use: $ref to $defs, oneOf, const,
-// enum, type, pattern, the uuid, date and date-time formats, minimum, properties, required and
-// additionalProperties false. It returns the problems found.
-func validate(root, s map[string]any, v any, at string) []string {
-	if ref, ok := s["$ref"].(string); ok {
-		name := strings.TrimPrefix(ref, "#/$defs/")
-		def, ok := root["$defs"].(map[string]any)[name].(map[string]any)
-		if !ok {
-			return []string{at + ": unknown $ref " + ref}
-		}
-		return validate(root, def, v, at)
-	}
-	if alts, ok := s["oneOf"].([]any); ok {
-		n := 0
-		for _, a := range alts {
-			if len(validate(root, a.(map[string]any), v, at)) == 0 {
-				n++
-			}
-		}
-		if n != 1 {
-			return []string{fmt.Sprintf("%s: %v matches %d of oneOf", at, v, n)}
-		}
-		return nil
-	}
-	var errs []string
-	if c, ok := s["const"]; ok && !reflect.DeepEqual(c, v) {
-		errs = append(errs, fmt.Sprintf("%s: %v is not %v", at, v, c))
-	}
-	if enum, ok := s["enum"].([]any); ok {
-		found := false
-		for _, e := range enum {
-			found = found || reflect.DeepEqual(e, v)
-		}
-		if !found {
-			errs = append(errs, fmt.Sprintf("%s: %v is not in %v", at, v, enum))
-		}
-	}
-	if typ, ok := s["type"]; ok {
-		types, _ := typ.([]any)
-		if str, ok := typ.(string); ok {
-			types = []any{str}
-		}
-		found := false
-		for _, want := range types {
-			found = found || jsonType(v, want.(string))
-		}
-		if !found {
-			return append(errs, fmt.Sprintf("%s: %v is not of type %v", at, v, typ))
-		}
-	}
-	if str, ok := v.(string); ok {
-		if p, ok := s["pattern"].(string); ok && !regexp.MustCompile(p).MatchString(str) {
-			errs = append(errs, fmt.Sprintf("%s: %q does not match %s", at, str, p))
-		}
-		var err error
-		switch s["format"] {
-		case "uuid":
-			if !store.ValidID(str) {
-				err = fmt.Errorf("not a UUID")
-			}
-		case "date":
-			_, err = domain.ParseDate(str)
-		case "date-time":
-			_, err = time.Parse(time.RFC3339, str)
-		}
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %q: %v", at, str, err))
-		}
-	}
-	if n, ok := v.(float64); ok {
-		if m, ok := s["minimum"].(float64); ok && n < m {
-			errs = append(errs, fmt.Sprintf("%s: %v is below %v", at, n, m))
-		}
-	}
-	if obj, ok := v.(map[string]any); ok {
-		props, _ := s["properties"].(map[string]any)
-		for _, r := range asStrings(s["required"]) {
-			if _, ok := obj[r]; !ok {
-				errs = append(errs, at+": missing "+r)
-			}
-		}
-		for k, val := range obj {
-			ps, ok := props[k].(map[string]any)
-			if !ok {
-				if s["additionalProperties"] == false {
-					errs = append(errs, at+": unexpected "+k)
-				}
-				continue
-			}
-			errs = append(errs, validate(root, ps, val, at+"."+k)...)
-		}
-	}
-	return errs
-}
-
-func jsonType(v any, want string) bool {
-	switch x := v.(type) {
-	case nil:
-		return want == "null"
-	case string:
-		return want == "string"
-	case bool:
-		return want == "boolean"
-	case float64:
-		return want == "number" || (want == "integer" && x == float64(int64(x)))
-	case map[string]any:
-		return want == "object"
-	case []any:
-		return want == "array"
-	}
-	return false
-}
-
-func asStrings(v any) []string {
-	list, _ := v.([]any)
-	out := make([]string, 0, len(list))
-	for _, x := range list {
-		out = append(out, x.(string))
-	}
-	return out
 }

@@ -205,11 +205,15 @@ func (s *Store) LoanCounts(ctx context.Context, today domain.Date) (map[domain.L
 
 // Checkout lends an item, in one transaction: the item must exist and be in use, it must not be on loan and the
 // borrower must be active. The unique index on open loans refuses a second open loan of the same item even when
-// another process checks it out at the same moment; that also ends in ErrNotAvailable.
+// another process checks it out at the same moment; that also ends in ErrNotAvailable. The loan.checked-out event
+// is recorded in the same transaction.
 func (s *Store) Checkout(ctx context.Context, in CheckoutInput, a Actor) (Loan, error) {
 	id := NewID()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		return checkout(ctx, tx, id, in, s.nowText(), a, false)
+		if err := checkout(ctx, tx, id, in, s.nowText(), a, false); err != nil {
+			return err
+		}
+		return s.recordLoan(ctx, tx, ChangeLoanCheckedOut, id, domain.Date{})
 	})
 	if err != nil {
 		return Loan{}, err
@@ -263,10 +267,14 @@ func checkout(ctx context.Context, tx *sql.Tx, id string, in CheckoutInput, now 
 	return audit(ctx, tx, now, a, AuditLoanCheckedOut, id, "equipment "+in.EquipmentID+", due "+in.DueDate.String(), demo)
 }
 
-// Return records the return of a loan. A condition, when given, becomes the item's condition.
+// Return records the return of a loan and its loan.returned event. A condition, when given, becomes the item's
+// condition.
 func (s *Store) Return(ctx context.Context, loanID string, condition domain.Condition, note string, a Actor) (Loan, error) {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		return returnLoan(ctx, tx, loanID, condition, note, s.nowText(), a)
+		if err := returnLoan(ctx, tx, loanID, condition, note, s.nowText(), a); err != nil {
+			return err
+		}
+		return s.recordLoan(ctx, tx, ChangeLoanReturned, loanID, domain.Date{})
 	})
 	if err != nil {
 		return Loan{}, err
@@ -312,7 +320,8 @@ func returnLoan(ctx context.Context, tx *sql.Tx, loanID string, condition domain
 	return audit(ctx, tx, now, a, AuditLoanReturned, loanID, details, demo)
 }
 
-// Extend changes the due date of an open loan. The reminders start over for the new date.
+// Extend changes the due date of an open loan and records its loan.extended event. The reminders start over for
+// the new date.
 func (s *Store) Extend(ctx context.Context, loanID string, due domain.Date, a Actor) (Loan, error) {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var old string
@@ -334,7 +343,10 @@ func (s *Store) Extend(ctx context.Context, loanID string, due domain.Date, a Ac
 		if _, err := tx.ExecContext(ctx, "UPDATE loans SET due_date = ? WHERE id = ?", due.String(), loanID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, s.nowText(), a, AuditLoanExtended, loanID, "due "+old+" → "+due.String(), demo)
+		if err := audit(ctx, tx, s.nowText(), a, AuditLoanExtended, loanID, "due "+old+" → "+due.String(), demo); err != nil {
+			return err
+		}
+		return s.recordLoan(ctx, tx, ChangeLoanExtended, loanID, domain.Date{})
 	})
 	if err != nil {
 		return Loan{}, err
@@ -362,10 +374,38 @@ func (s *Store) OverdueToNotify(ctx context.Context, today domain.Date) ([]Loan,
 	return out, rows.Err()
 }
 
-// MarkOverdueNotified records that the overdue event of a loan has been sent for its due date.
-func (s *Store) MarkOverdueNotified(ctx context.Context, loanID string, due domain.Date) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE loans SET overdue_notified = ? WHERE id = ?", due.String(), loanID)
-	return err
+// NotifyOverdue records a loan.overdue event for each open loan that has become overdue on today, once per due
+// date: extending the loan and letting it become overdue again makes a new event. Each loan is marked and its
+// event recorded in one transaction. It returns the number of loans.
+func (s *Store) NotifyOverdue(ctx context.Context, today domain.Date) (int, error) {
+	loans, err := s.OverdueToNotify(ctx, today)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, l := range loans {
+		marked := false
+		err := s.inTx(ctx, func(tx *sql.Tx) error {
+			// The loan may have been returned or extended since it was listed.
+			res, err := tx.ExecContext(ctx, `UPDATE loans SET overdue_notified = due_date WHERE id = ? AND returned_at IS NULL AND due_date = ?
+				AND (overdue_notified IS NULL OR overdue_notified != due_date)`, l.ID, l.DueDate.String())
+			if err != nil {
+				return err
+			}
+			if changed, _ := res.RowsAffected(); changed == 0 {
+				return nil
+			}
+			marked = true
+			return s.recordLoan(ctx, tx, ChangeLoanOverdue, l.ID, today)
+		})
+		if err != nil {
+			return n, err
+		}
+		if marked {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // LoansRecorded lists the checkouts and returns recorded from start (inclusive) to end (exclusive), for the

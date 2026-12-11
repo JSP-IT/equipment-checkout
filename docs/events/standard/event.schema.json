@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JSP-IT event (CloudEvents 1.0, JSON structured mode)",
+  "description": "The event envelope of the JSP-IT application interoperability standard: a CloudEvents 1.0 event in JSON structured mode with the attributes the standard requires. Content type on the wire: application/cloudevents+json.",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "subject", "datacontenttype", "data"],
+  "properties": {
+    "specversion": {
+      "description": "CloudEvents specification version.",
+      "const": "1.0"
+    },
+    "id": {
+      "description": "Unique event id (UUID). The same event delivered again keeps its id.",
+      "$ref": "common.schema.json#/$defs/uuid"
+    },
+    "source": {
+      "description": "urn:jsp-it:<app id>:<installation id>. The app id must equal the one in type.",
+      "$ref": "common.schema.json#/$defs/eventSource"
+    },
+    "type": {
+      "description": "fi.jsp-it.<app id>.<entity>.<action>.v<major>, for example fi.jsp-it.example-app.record.created.v1.",
+      "$ref": "common.schema.json#/$defs/eventType"
+    },
+    "time": {
+      "description": "When the change happened, RFC 3339 in UTC.",
+      "$ref": "common.schema.json#/$defs/utcTimestamp"
+    },
+    "subject": {
+      "description": "Id of the resource the event is about.",
+      "$ref": "common.schema.json#/$defs/resourceId"
+    },
+    "datacontenttype": {
+      "const": "application/json"
+    },
+    "dataschema": {
+      "description": "Optional URI of the schema of data.",
+      "type": "string",
+      "format": "uri"
+    },
+    "data": {
+      "description": "Event payload. Its shape is defined per event type and version.",
+      "type": "object"
+    }
+  },
+  "propertyNames": {
+    "description": "CloudEvents attribute names: lowercase letters and digits, at most 20 characters.",
+    "pattern": "^[a-z0-9]{1,20}$"
+  },
+  "additionalProperties": {
+    "description": "CloudEvents extension attributes are allowed; their values are strings, integers or booleans.",
+    "type": ["string", "integer", "boolean"]
+  }
+}
