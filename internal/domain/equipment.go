@@ -78,6 +78,55 @@ func AvailabilityOf(s Status, onLoan bool) Availability {
 // CanLend reports whether an item with status s can be checked out (when it is not on loan already).
 func CanLend(s Status) bool { return s == StatusActive }
 
+// ProblemKind is what is wrong with an item in a problem report.
+type ProblemKind string
+
+const (
+	ProblemBroken  ProblemKind = "broken"
+	ProblemMissing ProblemKind = "missing"
+)
+
+// ProblemKinds lists the kinds of problems.
+var ProblemKinds = []ProblemKind{ProblemBroken, ProblemMissing}
+
+// Valid reports whether k is a known kind of problem.
+func (k ProblemKind) Valid() bool { return k == ProblemBroken || k == ProblemMissing }
+
+// MaxProblemNote is the longest note of a problem report, in characters.
+const MaxProblemNote = 1000
+
+// ServiceKind names a date in an item's care: the next inspection, the next calibration or the end of the
+// warranty.
+type ServiceKind string
+
+const (
+	ServiceInspection  ServiceKind = "inspection"
+	ServiceCalibration ServiceKind = "calibration"
+	ServiceWarranty    ServiceKind = "warranty"
+)
+
+// ServiceDate is one of an item's care dates.
+type ServiceDate struct {
+	Kind ServiceKind
+	Date Date
+}
+
+// ServiceSoonDays is how many days ahead a care date is shown as coming up.
+const ServiceSoonDays = 30
+
+// ServiceState tells whether a care date has passed ("overdue"), is today or within ServiceSoonDays ("soon"), or
+// is later ("later").
+func ServiceState(d, today Date) string {
+	switch {
+	case d.Before(today):
+		return "overdue"
+	case !d.After(today.AddDays(ServiceSoonDays)):
+		return "soon"
+	default:
+		return "later"
+	}
+}
+
 // Text length limits, in characters.
 const (
 	MaxAssetTag = 40

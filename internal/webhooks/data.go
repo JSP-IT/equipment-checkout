@@ -32,16 +32,30 @@ type Equipment struct {
 	ExternalRef   string       `json:"externalRef"`
 	CurrentLoanID *string      `json:"currentLoanId"`
 	DueDate       *string      `json:"dueDate"` // the open loan's due date
-	Version       int          `json:"version"`
-	CreatedAt     string       `json:"createdAt"`
-	UpdatedAt     string       `json:"updatedAt"`
+	// The care dates (version 0.3.0): the next inspection, the next calibration and the end of the warranty.
+	InspectionDue  *string `json:"inspectionDue"`
+	CalibrationDue *string `json:"calibrationDue"`
+	WarrantyEnds   *string `json:"warrantyEnds"`
+	Version        int     `json:"version"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+}
+
+// optDate returns a date as YYYY-MM-DD, or nil for none.
+func optDate(d domain.Date) *string {
+	if d.IsZero() {
+		return nil
+	}
+	s := d.String()
+	return &s
 }
 
 // EquipmentOf returns the representation of an item.
 func EquipmentOf(e store.Equipment) Equipment {
 	out := Equipment{ID: e.ID, AssetTag: e.AssetTag, Name: e.Name, Description: e.Description, SerialNumber: e.SerialNumber,
 		Location: e.Location, Condition: string(e.Condition), Status: string(e.Status), Availability: string(e.Availability()),
-		ExternalRef: e.ExternalRef, Version: e.Version, CreatedAt: utc(e.CreatedAt), UpdatedAt: utc(e.UpdatedAt)}
+		ExternalRef: e.ExternalRef, InspectionDue: optDate(e.InspectionDue), CalibrationDue: optDate(e.CalibrationDue),
+		WarrantyEnds: optDate(e.WarrantyEnds), Version: e.Version, CreatedAt: utc(e.CreatedAt), UpdatedAt: utc(e.UpdatedAt)}
 	if e.CategoryID != "" {
 		out.Category = &CategoryRef{ID: e.CategoryID, Name: e.CategoryName}
 	}

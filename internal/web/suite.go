@@ -203,9 +203,39 @@ func dayStart(day domain.Date, loc *time.Location) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
 }
 
-// agendaItems lists the all-day items of the days from first to last (inclusive): the open loans due on each day.
-// The feed and the agenda share them, so an item has the same ID in both.
+// agendaItems lists the all-day items of the days from first to last (inclusive): the open loans due on each day,
+// and the inspections, calibrations and warranty ends of the items that are not retired (ids inspection:<item>,
+// calibration:<item> and warranty:<item>). The feed and the agenda share them, so an item has the same ID in both.
+// The care dates are only here: they are not sent to Document Expiry Tracker, so the suite shows each date once.
 func (s *Server) agendaItems(ctx context.Context, user store.User, l i18n.Localizer, first, last domain.Date, loc *time.Location) ([]rankedFeedItem, error) {
+	out, err := s.loanAgendaItems(ctx, user, l, first, last, loc)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.store.ServiceDue(ctx, first, last)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range items {
+		for _, sd := range e.ServiceDates() {
+			if sd.Date.Before(first) || sd.Date.After(last) {
+				continue
+			}
+			detail := ""
+			if e.Location != "" {
+				detail = l.T("field.location") + ": " + e.Location
+			}
+			start := dayStart(sd.Date, loc)
+			out = append(out, rankedFeedItem{rank: feedDue, at: start, feedItem: feedItem{ID: string(sd.Kind) + ":" + e.ID, Kind: "agenda",
+				Time: start.Format(time.RFC3339), AllDay: true, Title: clip(l.T("feed."+string(sd.Kind), e.AssetTag+" "+e.Name), maxFeedTitle),
+				Detail: clip(detail, maxFeedDetail), Tone: "warning", URL: s.suiteURL("/equipment/" + e.ID)}})
+		}
+	}
+	return out, nil
+}
+
+// loanAgendaItems lists the open loans due on the days from first to last (inclusive).
+func (s *Server) loanAgendaItems(ctx context.Context, user store.User, l i18n.Localizer, first, last domain.Date, loc *time.Location) ([]rankedFeedItem, error) {
 	loans, err := s.store.ListLoans(ctx, store.LoanFilter{OpenOnly: true, Today: first, DueFrom: first, DueTo: last})
 	if err != nil {
 		return nil, err
@@ -224,8 +254,8 @@ func (s *Server) agendaItems(ctx context.Context, user store.User, l i18n.Locali
 	return out, nil
 }
 
-// suiteFeed lists what is on the person's day: the loans due on the day (warning) and the checkouts (neutral)
-// and returns (good) recorded during the day up to now.
+// suiteFeed lists what is on the person's day: the loans and the care dates of items due on the day (warning)
+// and the checkouts (neutral) and returns (good) recorded during the day up to now.
 func (s *Server) suiteFeed(w http.ResponseWriter, r *http.Request) {
 	user, l, ok := s.suiteUser(w, r)
 	if !ok {
@@ -308,8 +338,8 @@ const (
 	maxAgendaDays  = 92
 )
 
-// suiteAgenda lists the due dates of the open loans from from to to (inclusive), sorted by time and ID. Loans do
-// not recur.
+// suiteAgenda lists the due dates of the open loans and the care dates of the items from from to to (inclusive),
+// sorted by time and ID. Nothing recurs.
 func (s *Server) suiteAgenda(w http.ResponseWriter, r *http.Request) {
 	user, l, ok := s.suiteUser(w, r)
 	if !ok {

@@ -130,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/suite/export", s.suiteExport)
 	mux.HandleFunc("GET /api/suite/import", s.suiteImportStatus)
 	mux.HandleFunc("POST /api/suite/import", s.suiteImportPost)
+	mux.Handle("GET /api/suite/equipment", s.suiteAPI(accessRead, s.suiteFindEquipment))
+	mux.Handle("POST /api/suite/equipment/{id}/problems", s.suiteAPI(accessLend, s.suiteReportProblem))
 	s.apiRoutes(mux)
 
 	authed := func(pattern string, h func(http.ResponseWriter, *http.Request, *request)) {
@@ -145,6 +147,8 @@ func (s *Server) Handler() http.Handler {
 	authed("POST /equipment/{id}", s.equipmentUpdate)
 	authed("POST /equipment/{id}/delete", s.equipmentDelete)
 	authed("POST /equipment/{id}/checkout", s.equipmentCheckout)
+	authed("POST /equipment/{id}/problems", s.problemReport)
+	authed("POST /equipment/{id}/problems/{pid}/resolve", s.problemResolve)
 	authed("GET /equipment/{id}/qr.svg", s.equipmentQR)
 	authed("GET /labels", s.labels)
 	authed("GET /loans", s.loanList)
@@ -258,7 +262,8 @@ func sessionOf(r *http.Request) (store.Session, bool) {
 // the suite's demo data and import endpoints. Another site cannot make a browser use them with the person's
 // rights, so the CSRF check does not apply to them.
 func bearerOnly(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/import"
+	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/import" ||
+		strings.HasPrefix(path, "/api/suite/equipment/")
 }
 
 // checkCSRF rejects state-changing requests without the session's CSRF token (form field or htmx header) or

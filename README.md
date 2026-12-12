@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.2.0**, which adopts the [JSP-IT interoperability standard](#interoperability) 1.0.0 for the API and the webhook events. See the [changelog](CHANGELOG.md).
+> **Status: v0.3.0**, which adds inspection, calibration and warranty dates and problem reports, also from Handover Log in [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite). See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -64,6 +64,11 @@ telemetry; email reminders use your own SMTP server.
   lend the same item at the same moment.
 - **Availability overview** with the overdue loans, the loans due today and soon, and the latest checkouts and
   returns; **filters** by availability, category, condition and loan state that stay in the address.
+- **Inspection, calibration and warranty dates** on items, optional: the overview lists the ones that have passed or
+  come within 30 days, and the item's page marks them overdue or coming up.
+- **Problem reports**: anyone who lends can report an item broken or missing on its page, with a note, and take it
+  out of use (maintenance) with the report; an administrator marks the report resolved and puts the item back in
+  use. With JSP-IT Business Suite, Handover Log can send the report from a handover, with a link back to it.
 - **Lending history** for every item and borrower, and an **audit trail** of every change with who made it.
 - **Email reminders**, configurable: days before the due date and days after it, to the borrower and to the user who
   lent the item, combined into one email per person. See [Loans, due dates and reminders](#loans-due-dates-and-reminders).
@@ -113,12 +118,13 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.2.0`, or `0.2` for the latest 0.2 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.3.0`, or `0.3` for the latest 0.3 release).
 
 ### Demo data
 
 Start with `DEMO_DATA=true` to add a made-up organization's equipment (18 items in five categories), seven
-borrowers and loans in every state: overdue, due today, due soon, out and returned, with history. Demo data is
+borrowers and loans in every state: overdue, due today, due soon, out and returned, with history, inspection,
+calibration and warranty dates, and two problem reports from Handover Log, one open and one resolved. Demo data is
 added only when there is none, it is marked in the database, and it never causes reminder emails or webhook events.
 The demo staff (`maija.virtanen@demo.invalid`, `juha.nieminen@demo.invalid`) are inactive and cannot sign in. In
 [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite) an administrator adds and removes example data
@@ -244,7 +250,8 @@ The last active administrator cannot be removed or demoted.
 - **Import** equipment or borrowers (*Settings → Import*): the importer reads the column names of both languages and
   the condition and status names of both languages, separated by commas, semicolons or tabs, up to 5,000 rows. A
   row with an `ID` updates that record; a row without one adds a record, or updates the item with the same asset tag
-  (the borrower with the same reference). Categories that do not exist are created.
+  (the borrower with the same reference). Categories that do not exist are created. The inspection, calibration and
+  warranty dates are `YYYY-MM-DD`; a column that is left out keeps its values.
 - An import is checked as a whole first and shown as a **preview** with every row's changes and problems. Nothing is
   stored until you accept it, and then everything is stored in one transaction or nothing is. Imported items send
   their webhook events like other changes.
@@ -303,8 +310,9 @@ and English stay complete: `internal/i18n` tests compare the keys of both langua
 The register can sign people in through an OpenID Connect provider such as Keycloak, Microsoft Entra ID or any
 other standard provider, and it implements the [integration contract](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md)
 of [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite): one sign-in for the suite's apps, the
-register's numbers and the day's due dates, checkouts and returns on the suite dashboard, and the due dates in the
-suite's calendars. Without these settings it uses its own accounts.
+register's numbers and the day's due dates, checkouts and returns on the suite dashboard, the due dates and the
+inspection, calibration and warranty dates in the suite's calendars, and problem reports from Handover Log. Without
+these settings it uses its own accounts.
 
 Register the register at the provider as a confidential client with:
 
@@ -330,10 +338,22 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
   due today, items out and items available, each linked to its list. It accepts only the provider's access tokens
   whose audience includes the register's client, and answers 404 when single sign-on is off.
 - **Suite feed.** `GET /api/suite/feed?date=YYYY-MM-DD&tz=Europe/Helsinki` gives the dashboard's "Today" list: the
-  loans due on the day (all-day items; the person's own checkouts first when the list is full) and the checkouts and
-  returns recorded during the day so far, at most 50 items.
+  loans due on the day and the items' inspections, calibrations and warranty ends on the day (all-day items; the
+  person's own checkouts first when the list is full) and the checkouts and returns recorded during the day so far,
+  at most 50 items.
 - **Suite agenda.** `GET /api/suite/agenda?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=Europe/Helsinki` gives the due dates of
-  the open loans for every day of the range (at most 92 days, at most 500 items), with the same `id`s as the feed.
+  the open loans and the inspection, calibration and warranty dates of the items that are not retired, for every day
+  of the range (at most 92 days, at most 500 items), with the same `id`s as the feed: `due:<loan id>`,
+  `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`. These dates are only here: they are not
+  copied to Document Expiry Tracker, so the suite's calendar shows each date once.
+- **Suite equipment.** For other apps of the suite, such as Handover Log: `GET /api/suite/equipment?q=&limit=` finds
+  items that are not retired (an item whose asset tag is `q` first; `limit` 1–50, 20 by default), and
+  `POST /api/suite/equipment/{id}/problems` reports a problem with one: `kind` `broken` or `missing`, an optional
+  `note` (up to 1,000 characters), `maintenance: true` to take an item in use out of use, and the `source` it came
+  from (`app`, `title`, `url`), which the item's page links to. Both take only a person's access token and apply the
+  person's role (reporting needs `user` or `admin`); errors follow the interoperability standard (`400 validation`).
+  An `Idempotency-Key` makes a retry safe, and the item remembers it too, so a report is never made twice. A
+  retired or unknown item is `404 not_found`.
 - **Suite demo data.** `POST /api/suite/demo?tz=Europe/Helsinki` adds the [demo data](#demo-data) in the language of
   `Accept-Language`, with dates from today; posting again replaces it, `DELETE /api/suite/demo` removes only the
   marked rows (a loan of a demo item or to a demo borrower counts as demo data and goes with them; a real item in a
@@ -341,8 +361,8 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
   the `admin` role.
 - **Suite export and import.** For moving to another suite installation: `GET /api/suite/export` answers everything
   the organization keeps in the register as one JSON document (`format` `equipment-checkout-suite-export`,
-  `formatVersion` 1): the lending settings, categories, equipment, borrowers, loans, the reminder log and the audit
-  trail, with their IDs, and the people they refer to by email address. Example data, sessions, passwords, API
+  `formatVersion` 1): the lending settings, categories, equipment, borrowers, loans, problem reports (with the links
+  to their sources, which `urlRewrites` move like other links), the reminder log and the audit trail, with their IDs, and the people they refer to by email address. Example data, sessions, passwords, API
   tokens, webhook endpoints and single sign-on subjects are left out. `GET /api/suite/import` tells whether the
   register is empty (no equipment, borrowers or loans of its own), and `POST /api/suite/import` stores a document in
   an empty register, all or nothing, after checking all of it. People are matched by email address or created

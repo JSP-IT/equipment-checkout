@@ -21,12 +21,66 @@
 <dt>{{.L.T "field.serial_number"}}</dt><dd>{{with $e.SerialNumber}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
 <dt>{{.L.T "field.location"}}</dt><dd>{{with $e.Location}}{{.}}{{else}}<span class="muted">–</span>{{end}}</dd>
 <dt>{{.L.T "field.status"}}</dt><dd>{{.L.ItemStatus $e.Status}}</dd>
+{{range $e.ServiceDates}}{{$state := careState .Date $.Today}}
+<dt>{{careLabel $.L .Kind}}</dt><dd>{{$.L.Date .Date}}{{if ne $state "later"}} {{template "badge" (careBadge $.L .Kind $state)}}{{end}}</dd>
+{{end}}
 {{with $e.Description}}<dt>{{$.L.T "field.description"}}</dt><dd class="notes">{{.}}</dd>{{end}}
 {{with $e.Notes}}<dt>{{$.L.T "field.notes"}}</dt><dd class="notes">{{.}}</dd>{{end}}
 {{with $e.ExternalRef}}<dt>{{$.L.T "field.external_ref"}}</dt><dd class="wrap">{{.}}</dd>{{end}}
 <dt>{{.L.T "field.updated"}}</dt><dd>{{.L.DateTime $e.UpdatedAt .Loc}}</dd>
 <dt>{{.L.T "field.id"}}</dt><dd class="wrap"><small><code>{{$e.ID}}</code></small></dd>
 </dl>
+
+{{$canReport := and .CanLend (ne (str $e.Status) "retired")}}
+{{if or $d.Problems $canReport}}
+<h2 id="problems">{{.L.T "problem.title"}}</h2>
+{{if $d.Problems}}
+<ul class="problems">
+{{range $d.Problems}}
+<li id="problem-{{.ID}}"{{if .Resolved}} class="resolved"{{end}}>
+<p><strong>{{problemKind $.L .Kind}}</strong> {{if .Resolved}}{{template "badge" (badgeOf "tone-good" ($.L.T "problem.resolved"))}}{{else}}{{template "badge" (badgeOf "tone-warning" ($.L.T "problem.open"))}}{{end}}{{if .Demo}} {{template "demo-tag" $.L}}{{end}}<br>
+<small class="muted">{{$.L.T "problem.reported_by" ($.L.DateTime .ReportedAt $.Loc) .ReportedActor}}</small></p>
+{{with .Note}}<p class="notes">{{.}}</p>{{end}}
+{{if or .Maintenance .SourceApp}}<p><small>{{if .Maintenance}}{{$.L.T "problem.took_out"}}{{end}}{{if and .Maintenance .SourceApp}} · {{end}}{{if .SourceApp}}{{$.L.T "problem.from" (appName $.L .SourceApp)}} {{if .SourceURL}}<a href="{{.SourceURL}}" rel="noopener noreferrer">{{.SourceTitle}}</a>{{else}}{{.SourceTitle}}{{end}}{{end}}</small></p>{{end}}
+{{if .Resolved}}
+<p><small class="muted">{{$.L.T "problem.resolved_by" ($.L.DateTime .ResolvedAt $.Loc) .ResolvedActor}}</small></p>
+{{else if $.CanManageEquipment}}
+<form method="post" action="/equipment/{{$e.ID}}/problems/{{.ID}}/resolve" class="inline">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit" class="secondary outline">{{$.L.T "problem.resolve"}}</button>
+</form>
+{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}
+<p class="empty-line">{{.L.T "problem.none"}}</p>
+{{end}}
+{{if $canReport}}
+{{$f := $d.Problem}}
+<details class="panel"{{if $f.Errors}} open{{end}}>
+<summary>{{.L.T "problem.report"}}</summary>
+<form method="post" action="/equipment/{{$e.ID}}/problems" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset>
+<legend>{{.L.T "problem.kind"}} <span class="req" aria-hidden="true">*</span></legend>
+{{range problemKinds}}<label><input type="radio" name="kind" value="{{str .}}"{{if eq (str .) $f.Kind}} checked{{end}}{{if err $f.Errors "kind"}} aria-invalid="true"{{end}}> {{problemKind $.L .}}</label>
+{{end}}
+{{template "field-error" (.L.T (err $f.Errors "kind"))}}
+</fieldset>
+<label>{{.L.T "problem.note"}}
+<textarea name="note" rows="3" maxlength="1000"{{if err $f.Errors "note"}} aria-invalid="true"{{end}}>{{$f.Note}}</textarea>
+{{template "field-error" (.L.T (err $f.Errors "note"))}}
+</label>
+{{if eq (str $e.Status) "active"}}
+<label><input type="checkbox" name="maintenance"{{if $f.Maintenance}} checked{{end}} aria-describedby="maintenance-help"> {{.L.T "problem.maintenance"}}</label>
+<p id="maintenance-help"><small class="muted">{{.L.T "problem.maintenance_help"}}</small></p>
+{{end}}
+<button type="submit">{{.L.T "problem.send"}}</button>
+</form>
+</details>
+{{end}}
+{{end}}
 
 <h2>{{.L.T "equipment.history"}}</h2>
 {{if $d.Loans}}

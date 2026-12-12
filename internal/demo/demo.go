@@ -139,6 +139,41 @@ var loans = []loan{
 	{item: 10, borrower: 3, by: juha, outDaysAgo: 9, dueIn: 3, returnedDaysAgo: 6, condition: domain.ConditionNew},
 }
 
+// careDate is an example item's inspection, calibration or warranty date, in days from today.
+type careDate struct {
+	item   int
+	kind   domain.ServiceKind
+	inDays int
+}
+
+// careDates give the dashboard and the suite's agenda something to show: an overdue inspection, a calibration
+// today, a warranty that ends soon and dates further ahead.
+var careDates = []careDate{
+	{item: 11, kind: domain.ServiceInspection, inDays: -5},
+	{item: 10, kind: domain.ServiceCalibration, inDays: 0},
+	{item: 9, kind: domain.ServiceWarranty, inDays: 20},
+	{item: 5, kind: domain.ServiceInspection, inDays: 45},
+	{item: 6, kind: domain.ServiceWarranty, inDays: 200},
+}
+
+type problem struct {
+	item, by       int
+	kind           domain.ProblemKind
+	noteEN, noteFI string
+	maintenance    bool
+	fromHandover   bool // reported from a handover in Handover Log
+	daysAgo        int
+	resolvedAgo    int // -1: still open
+}
+
+// problems are example problem reports, one of them open and from Handover Log: the tablet in maintenance.
+var problems = []problem{
+	{item: 4, by: juha, kind: domain.ProblemBroken, noteEN: "The screen is cracked in the top corner. Taken out of use until it is repaired.",
+		noteFI: "Näytön yläkulma on haljennut. Poistettu käytöstä korjauksen ajaksi.", maintenance: true, fromHandover: true, daysAgo: 2, resolvedAgo: -1},
+	{item: 7, by: maija, kind: domain.ProblemMissing, noteEN: "One of the two microphones was not in the case after the weekend event.",
+		noteFI: "Toinen kahdesta mikrofonista puuttui laukusta viikonlopun tapahtuman jälkeen.", fromHandover: true, daysAgo: 20, resolvedAgo: 18},
+}
+
 // Data returns the demo data in lang, with dates relative to now in loc.
 func Data(lang string, now time.Time, loc *time.Location) store.DemoData {
 	fi := lang == "fi"
@@ -170,6 +205,28 @@ func Data(lang string, now time.Time, loc *time.Location) store.DemoData {
 		d.Equipment = append(d.Equipment, store.DemoEquipment{Category: it.category, CreatedAt: at(it.ageDays, 9, 0),
 			Input: store.EquipmentInput{AssetTag: it.tag, Name: pick(it.en, it.fi), SerialNumber: it.serial, Location: pick(it.locEN, it.locFI),
 				Condition: it.condition, Status: it.status, Notes: pick(it.notesEN, it.notesFI)}})
+	}
+	for _, c := range careDates {
+		in := &d.Equipment[c.item].Input
+		switch c.kind {
+		case domain.ServiceInspection:
+			in.InspectionDue = today.AddDays(c.inDays)
+		case domain.ServiceCalibration:
+			in.CalibrationDue = today.AddDays(c.inDays)
+		case domain.ServiceWarranty:
+			in.WarrantyEnds = today.AddDays(c.inDays)
+		}
+	}
+	for _, p := range problems {
+		dp := store.DemoProblem{Equipment: p.item, By: p.by, Kind: p.kind, Note: pick(p.noteEN, p.noteFI), Maintenance: p.maintenance,
+			ReportedAt: at(p.daysAgo, 21, 40)}
+		if p.fromHandover {
+			dp.SourceApp, dp.SourceTitle = "handover-log", pick("Evening shift handover", "Iltavuoron vaihto")
+		}
+		if p.resolvedAgo >= 0 {
+			dp.ResolvedAt = at(p.resolvedAgo, 9, 30)
+		}
+		d.Problems = append(d.Problems, dp)
 	}
 	for _, b := range borrowers {
 		d.Borrowers = append(d.Borrowers, store.BorrowerInput{Name: b.name, Reference: b.reference, Group: pick(b.groupEN, b.groupFI),

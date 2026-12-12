@@ -9,7 +9,8 @@ and hear about changes. Neither is needed to use the register, and the register 
 - The events are [CloudEvents 1.0](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md) JSON documents
   delivered as [Standard Webhooks](https://www.standardwebhooks.com/). Their JSON schemas are in
   [docs/events](events/).
-- The JSP-IT Business Suite endpoints (`/api/suite/...`) are a separate contract for the suite's dashboard; see the
+- The JSP-IT Business Suite endpoints (`/api/suite/...`) are a separate contract for the suite's dashboard and its
+  other apps, such as the equipment endpoints that Handover Log uses to report a broken or missing item; see the
   [README](../README.md#single-sign-on-and-jsp-it-business-suite).
 
 The API and the events follow the
@@ -63,6 +64,9 @@ A token without the needed access gets `403 forbidden`. The API is not affected 
   inventory ID on the item, or your booking ID on the loan, and filter by it (`?externalRef=`).
 - **Dates and times.** Dates (`dueDate`) are `YYYY-MM-DD` in the register's time zone (`TZ`); times are UTC in
   RFC 3339 (`2026-12-09T08:15:00Z`).
+- **Care dates.** Since 0.3.0 an item has three optional dates: `inspectionDue`, `calibrationDue` and
+  `warrantyEnds`, `null` when not set. `PATCH` changes the ones given and keeps the others; `null` or `""` clears
+  one. The app shows them on the item, on the overview and, with single sign-on, in the suite's calendar.
 - **Lists** are paged in ID order: `limit` (1–500, default 100) and `cursor`, the `nextCursor` of the previous page.
   `nextCursor` is `null` on the last page. A cursor is opaque: pass it back as it is, and do not build or read one.
   `GET /api/v1/categories` answers all categories on one page, with `nextCursor: null`.

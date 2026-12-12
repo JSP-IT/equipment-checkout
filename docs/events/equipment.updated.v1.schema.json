@@ -148,6 +148,30 @@
           "type": "string",
           "description": "A reference of another system, such as an inventory ID."
         },
+        "inspectionDue": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The date of the item's next inspection, if it has one. Since version 0.3.0."
+        },
+        "calibrationDue": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The date of the item's next calibration, if it has one. Since version 0.3.0."
+        },
+        "warrantyEnds": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The date the item's warranty ends, if known. Since version 0.3.0."
+        },
         "currentLoanId": {
           "type": [
             "string",

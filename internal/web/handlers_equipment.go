@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,32 @@ type dashboardData struct {
 	Loaned       map[string]store.Loan // the loans of the activity entries
 	Total        int
 	NoEmail      bool
+	Service      []serviceRow // care dates that have passed or come within domain.ServiceSoonDays
+}
+
+// serviceRow is a care date of an item.
+type serviceRow struct {
+	Item  store.Equipment
+	Kind  domain.ServiceKind
+	Date  domain.Date
+	State string // see domain.ServiceState
+}
+
+// serviceRows lists the care dates of items up to last (all earlier ones too), by date, at most limit.
+func serviceRows(items []store.Equipment, today, last domain.Date, limit int) []serviceRow {
+	var out []serviceRow
+	for _, e := range items {
+		for _, sd := range e.ServiceDates() {
+			if !sd.Date.After(last) {
+				out = append(out, serviceRow{Item: e, Kind: sd.Kind, Date: sd.Date, State: domain.ServiceState(sd.Date, today)})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b serviceRow) int { return a.Date.Time().Compare(b.Date.Time()) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, req *request) {
@@ -48,8 +75,13 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, req *request)
 		s.serverError(w, r, err)
 		return
 	}
+	care, err := s.store.ServiceDue(ctx, domain.Date{}, today.AddDays(domain.ServiceSoonDays))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	d := dashboardData{Availability: map[string]int{}, Loans: map[string]int{}, Overdue: overdue, DueSoon: soon, Loaned: map[string]store.Loan{},
-		NoEmail: s.mailer == nil}
+		NoEmail: s.mailer == nil, Service: serviceRows(care, today, today.AddDays(domain.ServiceSoonDays), 20)}
 	for a, n := range avail {
 		d.Availability[string(a)] = n
 		d.Total += n
@@ -175,6 +207,16 @@ type equipmentShowData struct {
 	Return    returnForm
 	LoanDays  int
 	Audit     []store.AuditEvent
+	Problems  []store.Problem
+	Problem   problemForm
+}
+
+// problemForm is the form that reports a problem with an item.
+type problemForm struct {
+	Kind        string
+	Note        string
+	Maintenance bool
+	Errors      map[string]string
 }
 
 func (s *Server) loadEquipment(w http.ResponseWriter, r *http.Request, req *request) (store.Equipment, bool) {
@@ -203,6 +245,10 @@ func (s *Server) equipmentData(r *http.Request, req *request, e store.Equipment)
 	if d.Loans, err = s.store.ListLoans(ctx, store.LoanFilter{EquipmentID: e.ID, Today: s.today(), MaxRows: 200}); err != nil {
 		return d, err
 	}
+	if d.Problems, err = s.store.Problems(ctx, e.ID); err != nil {
+		return d, err
+	}
+	d.Problem = problemForm{Kind: string(domain.ProblemBroken)}
 	if e.Loan == nil && domain.CanLend(e.Status) {
 		if d.Borrowers, err = s.store.ListBorrowers(ctx, store.BorrowerFilter{}); err != nil {
 			return d, err
@@ -296,6 +342,80 @@ func (s *Server) equipmentCheckout(w http.ResponseWriter, r *http.Request, req *
 	s.render(w, r, status, "equipment_show", p)
 }
 
+// --- problem reports ---
+
+// problemReport reports a problem with the item: anyone who may lend may do it, and may take an item that is in
+// use out of use with it. Putting it back in use is an administrator's change of the item.
+func (s *Server) problemReport(w http.ResponseWriter, r *http.Request, req *request) {
+	if !auth.CanLend(req.user) {
+		s.forbidden(w, r, req)
+		return
+	}
+	e, ok := s.loadEquipment(w, r, req)
+	if !ok {
+		return
+	}
+	f := problemForm{Kind: r.PostFormValue("kind"), Note: strings.TrimSpace(r.PostFormValue("note")),
+		Maintenance: r.PostFormValue("maintenance") == "on"}
+	in := store.ProblemInput{EquipmentID: e.ID, Kind: domain.ProblemKind(f.Kind), Note: f.Note, Maintenance: f.Maintenance}
+	f.Errors = validateProblem(in)
+	status := http.StatusUnprocessableEntity
+	if len(f.Errors) == 0 {
+		_, _, _, err := s.store.ReportProblem(r.Context(), in, req.actor())
+		switch {
+		case err == nil:
+			redirect(w, r, "/equipment/"+e.ID+"?notice=problem_reported#problems")
+			return
+		case errors.Is(err, store.ErrRetired):
+			f.Errors["form"], status = "error.retired", http.StatusConflict
+		case errors.Is(err, store.ErrNotFound):
+			s.notFound(w, r, req)
+			return
+		default:
+			s.serverError(w, r, err)
+			return
+		}
+	}
+	d, err := s.equipmentData(r, req, e)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	d.Problem = f
+	p := s.page(r, req, "equipment", e.AssetTag+" "+e.Name, d)
+	p.Error = req.l.T("error.form")
+	if k := f.Errors["form"]; k != "" {
+		p.Error = req.l.T(k)
+	}
+	s.render(w, r, status, "equipment_show", p)
+}
+
+// problemResolve marks a problem report resolved (administrators).
+func (s *Server) problemResolve(w http.ResponseWriter, r *http.Request, req *request) {
+	if !auth.CanManageEquipment(req.user) {
+		s.forbidden(w, r, req)
+		return
+	}
+	e, ok := s.loadEquipment(w, r, req)
+	if !ok {
+		return
+	}
+	pid := r.PathValue("pid")
+	if !store.ValidID(pid) {
+		s.notFound(w, r, req)
+		return
+	}
+	err := s.store.ResolveProblem(r.Context(), e.ID, pid, req.actor())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.notFound(w, r, req)
+	case err != nil:
+		s.serverError(w, r, err)
+	default:
+		redirect(w, r, "/equipment/"+e.ID+"?notice=problem_resolved#problems")
+	}
+}
+
 // --- equipment form ---
 
 type equipmentForm struct {
@@ -311,8 +431,12 @@ type equipmentForm struct {
 	Status       string
 	Notes        string
 	ExternalRef  string
-	Categories   []store.Category
-	Errors       map[string]string
+	// The care dates as entered (YYYY-MM-DD from a date input), "" for none.
+	InspectionDue  string
+	CalibrationDue string
+	WarrantyEnds   string
+	Categories     []store.Category
+	Errors         map[string]string
 }
 
 func readEquipmentForm(r *http.Request) equipmentForm {
@@ -320,7 +444,26 @@ func readEquipmentForm(r *http.Request) equipmentForm {
 	version, _ := strconv.Atoi(r.PostFormValue("version"))
 	return equipmentForm{AssetTag: v("asset_tag"), Name: v("name"), CategoryID: v("category_id"), Description: v("description"),
 		SerialNumber: v("serial_number"), Location: v("location"), Condition: v("condition"), Status: v("status"), Notes: v("notes"),
-		ExternalRef: v("external_ref"), Version: version}
+		ExternalRef: v("external_ref"), InspectionDue: v("inspection_due"), CalibrationDue: v("calibration_due"),
+		WarrantyEnds: v("warranty_ends"), Version: version}
+}
+
+// careDates reads the care dates of the form into in; it returns the errors of the dates that are not dates.
+func (f equipmentForm) careDates(in *store.EquipmentInput) map[string]string {
+	errs := map[string]string{}
+	for field, p := range map[string]struct {
+		text string
+		dst  *domain.Date
+	}{"inspection_due": {f.InspectionDue, &in.InspectionDue}, "calibration_due": {f.CalibrationDue, &in.CalibrationDue},
+		"warranty_ends": {f.WarrantyEnds, &in.WarrantyEnds}} {
+		d, err := domain.ParseDate(p.text)
+		if err != nil {
+			errs[field] = "error.date"
+			continue
+		}
+		*p.dst = d
+	}
+	return errs
 }
 
 // validateEquipment checks an item as the form, the import and the API enter it, and returns the errors by field
@@ -401,7 +544,8 @@ func (s *Server) equipmentEdit(w http.ResponseWriter, r *http.Request, req *requ
 	}
 	f := equipmentForm{ID: e.ID, Version: e.Version, AssetTag: e.AssetTag, Name: e.Name, CategoryID: e.CategoryID, Description: e.Description,
 		SerialNumber: e.SerialNumber, Location: e.Location, Condition: string(e.Condition), Status: string(e.Status), Notes: e.Notes,
-		ExternalRef: e.ExternalRef, Categories: cats}
+		ExternalRef: e.ExternalRef, InspectionDue: e.InspectionDue.String(), CalibrationDue: e.CalibrationDue.String(),
+		WarrantyEnds: e.WarrantyEnds.String(), Categories: cats}
 	s.render(w, r, http.StatusOK, "equipment_form", s.page(r, req, "equipment", req.l.T("equipment.edit"), f))
 }
 
@@ -438,6 +582,9 @@ func (s *Server) saveEquipment(w http.ResponseWriter, r *http.Request, req *requ
 		SerialNumber: f.SerialNumber, Location: f.Location, Condition: domain.Condition(f.Condition), Status: domain.Status(f.Status),
 		Notes: f.Notes, ExternalRef: f.ExternalRef}
 	f.Errors = validateEquipment(in, set)
+	for field, key := range f.careDates(&in) {
+		f.Errors[field] = key
+	}
 	status := http.StatusUnprocessableEntity
 	if len(f.Errors) == 0 {
 		var e store.Equipment
