@@ -48,6 +48,41 @@ var funcs = template.FuncMap{
 	"auditLink":     auditLink,
 	"auditEntities": func() []string { return auditEntities },
 	"audit":         func(p Page, events []store.AuditEvent) auditRows { return auditRows{P: p, Events: events} },
+	"careState":     func(d, today domain.Date) string { return domain.ServiceState(d, today) },
+	"careBadge": func(l i18n.Localizer, k domain.ServiceKind, state string) badge {
+		switch {
+		case state == "overdue" && k == domain.ServiceWarranty:
+			return badge{Class: "tone-neutral", Text: l.T("care.ended")}
+		case state == "overdue":
+			return badge{Class: "tone-danger", Text: l.T("care.overdue")}
+		}
+		return badge{Class: "tone-warning", Text: l.T("care.soon")}
+	},
+	"badgeOf":      func(class, text string) badge { return badge{Class: class, Text: text} },
+	"careLabel":    careLabel,
+	"problemKinds": func() []domain.ProblemKind { return domain.ProblemKinds },
+	"problemKind":  func(l i18n.Localizer, k domain.ProblemKind) string { return l.T("problem.kind." + string(k)) },
+	"appName":      appName,
+}
+
+// careLabel names a kind of care date.
+func careLabel(l i18n.Localizer, k domain.ServiceKind) string {
+	switch k {
+	case domain.ServiceInspection:
+		return l.T("field.inspection_due")
+	case domain.ServiceCalibration:
+		return l.T("field.calibration_due")
+	}
+	return l.T("field.warranty_ends")
+}
+
+// appName names another app of the suite by its id (handover-log), or gives the id of an app it does not know.
+func appName(l i18n.Localizer, id string) string {
+	key := "app." + strings.ReplaceAll(id, "-", "_")
+	if _, ok := i18n.Keys("en")[key]; ok {
+		return l.T(key)
+	}
+	return id
 }
 
 func toString(v any) string {
@@ -63,6 +98,10 @@ func toString(v any) string {
 	case domain.LoanState:
 		return string(x)
 	case store.Role:
+		return string(x)
+	case domain.ProblemKind:
+		return string(x)
+	case domain.ServiceKind:
 		return string(x)
 	}
 	return ""

@@ -6,6 +6,29 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- **Inspection, calibration and warranty dates** on items, all optional: on the item form, on the item's page
+  (marked overdue, ended or coming up), on the overview (the dates that have passed or come within 30 days), in the
+  CSV export and import (`YYYY-MM-DD`), in the suite export and import, and in the API and the equipment events as
+  `inspectionDue`, `calibrationDue` and `warrantyEnds` (`null` when not set). The OpenAPI document is version 1.2.0;
+  the new fields are optional in the event schemas, so existing consumers keep working.
+- **The dates in JSP-IT Business Suite.** The suite agenda and the dashboard's "Today" list show the inspections,
+  calibrations and warranty ends of the items that are not retired as all-day items (`inspection:<item id>`,
+  `calibration:<item id>`, `warranty:<item id>`) linked to the item. They are not copied to Document Expiry Tracker,
+  so the suite shows each date once.
+- **Problem reports.** Anyone who lends can report an item broken or missing on its page, with a note, and take an
+  item in use out of use (maintenance) with the report. An administrator marks a report resolved; putting the item
+  back in use stays a change of its status. Reports and resolutions are in the item's audit trail.
+- **Equipment endpoints of the suite contract** for other apps, such as Handover Log: `GET /api/suite/equipment`
+  finds items that are not retired, and `POST /api/suite/equipment/{id}/problems` reports a problem with one, with
+  a link back to where it was noted. They take only a person's single sign-on access token, apply the person's role,
+  answer errors as the interoperability standard asks (`400 validation`), and take an `Idempotency-Key` that the item
+  remembers too, so a retried report is never made twice. They answer 404 when single sign-on is off.
+- The demo data has inspection, calibration and warranty dates, and two problem reports from Handover Log.
+
 ## [0.2.0] - 2026-12-11
 
 The API and the webhook events follow the
@@ -125,7 +148,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JSP-IT/equipment-checkout/releases/tag/v0.1.0

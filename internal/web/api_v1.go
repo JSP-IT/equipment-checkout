@@ -370,7 +370,8 @@ func decode(r *http.Request, v any) *problem {
 // fieldNames maps the form field names of the validators to the API's JSON names.
 var fieldNames = map[string]string{"asset_tag": "assetTag", "name": "name", "category_id": "categoryId", "description": "description",
 	"serial_number": "serialNumber", "location": "location", "condition": "condition", "status": "status", "notes": "notes",
-	"external_ref": "externalRef", "reference": "reference", "group": "group", "email": "email", "due_date": "dueDate"}
+	"external_ref": "externalRef", "reference": "reference", "group": "group", "email": "email", "due_date": "dueDate",
+	"inspection_due": "inspectionDue", "calibration_due": "calibrationDue", "warranty_ends": "warrantyEnds"}
 
 // validationProblem answers 422 validation with the invalid fields by their JSON names: as issues in the
 // language of the request, and as errors in English, as version 0.1 answered.
@@ -526,6 +527,47 @@ type equipmentBody struct {
 	Notes        *string `json:"notes"`
 	ExternalRef  *string `json:"externalRef"`
 	Version      *int    `json:"version"`
+	// The care dates: YYYY-MM-DD, or null to clear; missing keeps the value.
+	InspectionDue  optionalText `json:"inspectionDue"`
+	CalibrationDue optionalText `json:"calibrationDue"`
+	WarrantyEnds   optionalText `json:"warrantyEnds"`
+}
+
+// optionalText is a JSON field that may be missing (Set is false), null (Null) or a string.
+type optionalText struct {
+	Set   bool
+	Null  bool
+	Value string
+}
+
+func (o *optionalText) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Null = true
+		return nil
+	}
+	return json.Unmarshal(b, &o.Value)
+}
+
+// careDates applies the care dates of the body to in and returns the errors of those that are not dates.
+func (b equipmentBody) careDates(in *store.EquipmentInput) map[string]string {
+	errs := map[string]string{}
+	for field, f := range map[string]struct {
+		v   optionalText
+		dst *domain.Date
+	}{"inspection_due": {b.InspectionDue, &in.InspectionDue}, "calibration_due": {b.CalibrationDue, &in.CalibrationDue},
+		"warranty_ends": {b.WarrantyEnds, &in.WarrantyEnds}} {
+		if !f.v.Set {
+			continue
+		}
+		d, err := domain.ParseDate(strings.TrimSpace(f.v.Value))
+		if err != nil {
+			errs[field] = "error.date"
+			continue
+		}
+		*f.dst = d
+	}
+	return errs
 }
 
 func (b equipmentBody) apply(in *store.EquipmentInput) {
@@ -550,12 +592,16 @@ func (b equipmentBody) apply(in *store.EquipmentInput) {
 	}
 }
 
-func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, version int, in store.EquipmentInput) (int, any) {
+func (s *Server) saveAPIEquipment(r *http.Request, p principal, id string, version int, in store.EquipmentInput, dateErrs map[string]string) (int, any) {
 	set, _, err := s.categorySet(r)
 	if err != nil {
 		return internalError(s, err)
 	}
-	if errs := validateEquipment(in, set); len(errs) > 0 {
+	errs := validateEquipment(in, set)
+	for field, key := range dateErrs {
+		errs[field] = key
+	}
+	if len(errs) > 0 {
 		return http.StatusUnprocessableEntity, validationProblem(errs)
 	}
 	var e store.Equipment
@@ -587,7 +633,8 @@ func (s *Server) apiCreateEquipment(r *http.Request, p principal) (int, any) {
 	}
 	in := store.EquipmentInput{Condition: domain.ConditionGood, Status: domain.StatusActive}
 	b.apply(&in)
-	return s.saveAPIEquipment(r, p, "", 0, in)
+	dateErrs := b.careDates(&in)
+	return s.saveAPIEquipment(r, p, "", 0, in, dateErrs)
 }
 
 func (s *Server) apiUpdateEquipment(r *http.Request, p principal) (int, any) {
@@ -611,10 +658,10 @@ func (s *Server) apiUpdateEquipment(r *http.Request, p principal) (int, any) {
 	if b.Version != nil {
 		version = *b.Version
 	}
-	in := store.EquipmentInput{AssetTag: e.AssetTag, Name: e.Name, CategoryID: e.CategoryID, Description: e.Description,
-		SerialNumber: e.SerialNumber, Location: e.Location, Condition: e.Condition, Status: e.Status, Notes: e.Notes, ExternalRef: e.ExternalRef}
+	in := store.InputOf(e)
 	b.apply(&in)
-	return s.saveAPIEquipment(r, p, e.ID, version, in)
+	dateErrs := b.careDates(&in)
+	return s.saveAPIEquipment(r, p, e.ID, version, in, dateErrs)
 }
 
 func (s *Server) apiDeleteEquipment(r *http.Request, p principal) (int, any) {

@@ -39,7 +39,7 @@ func TestTranslationsTakeTheSameArguments(t *testing.T) {
 func TestUsedKeysExist(t *testing.T) {
 	inTemplate := regexp.MustCompile(`\.T "([a-z_.]+)"`)
 	inTemplateN := regexp.MustCompile(`\.N "([a-z_.]+)"`)
-	inCode := regexp.MustCompile(`"((?:nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|login|common|export|step|due|mail|summary|feed|sso|col|file|audit|demo)\.[a-z_.]+)"`)
+	inCode := regexp.MustCompile(`"((?:nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|login|common|export|step|due|mail|summary|feed|sso|col|file|audit|demo|problem|care)\.[a-z_.]+)"`)
 	notice := regexp.MustCompile(`notice=([a-z_]+)`)
 	used := map[string]bool{}
 	root := filepath.Join("..", "..")

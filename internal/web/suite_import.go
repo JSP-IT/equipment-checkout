@@ -20,9 +20,9 @@ const (
 	maxURL         = 500
 )
 
-// applyURLRewrites replaces a leading from with to in the external references of the equipment and the loans,
-// the stored values that may be addresses in other suite apps. The longest matching from wins; other text is
-// left alone.
+// applyURLRewrites replaces a leading from with to in the external references of the equipment and the loans and
+// in the sources of the problem reports, the stored values that may be addresses in other suite apps. The longest
+// matching from wins; other text is left alone.
 func applyURLRewrites(rewrites []urlRewrite, data *store.SuiteData) error {
 	if len(rewrites) > maxURLRewrites {
 		return fmt.Errorf("urlRewrites: at most %d", maxURLRewrites)
@@ -50,6 +50,9 @@ func applyURLRewrites(rewrites []urlRewrite, data *store.SuiteData) error {
 	}
 	for i := range data.Loans {
 		rewrite(&data.Loans[i].ExternalRef)
+	}
+	for i := range data.Problems {
+		rewrite(&data.Problems[i].SourceURL)
 	}
 	return nil
 }
@@ -209,7 +212,55 @@ func validateSuiteImport(users []store.SuiteUser, data *store.SuiteData) error {
 				return err
 			}
 		}
+		for field, v := range map[string]*string{"inspectionDue": e.InspectionDue, "calibrationDue": e.CalibrationDue, "warrantyEnds": e.WarrantyEnds} {
+			if v != nil {
+				if _, err := date(at+"."+field, *v); err != nil {
+					return err
+				}
+			}
+		}
 		equipment[e.ID], tags[asciiLower(e.AssetTag)] = true, true
+	}
+
+	problems := map[string]bool{}
+	problemKeys := map[string]bool{}
+	for i, p := range data.Problems {
+		at := fmt.Sprintf("data.problems[%d]", i)
+		if err := id(at, p.ID, problems); err != nil {
+			return err
+		}
+		key := p.EquipmentID + "|" + p.IdempotencyKey
+		switch {
+		case !equipment[p.EquipmentID]:
+			return fmt.Errorf("%s.equipmentId: unknown item %q", at, p.EquipmentID)
+		case !domain.ProblemKind(p.Kind).Valid():
+			return fmt.Errorf("%s.kind: broken or missing", at)
+		case p.SourceApp != "" && !sourceAppPattern.MatchString(p.SourceApp):
+			return fmt.Errorf("%s.sourceApp: lower-case letters, digits and -, at most 40", at)
+		case p.SourceURL != "" && !httpURL(p.SourceURL):
+			return fmt.Errorf("%s.sourceUrl: an http or https address of at most %d characters", at, maxURL)
+		case p.IdempotencyKey != "" && problemKeys[key]:
+			return fmt.Errorf("%s.idempotencyKey: the same key twice for one item", at)
+		}
+		for _, err := range []error{
+			long(at+".note", p.Note, domain.MaxProblemNote), short(at+".sourceTitle", p.SourceTitle, maxSourceTitle),
+			short(at+".idempotencyKey", p.IdempotencyKey, 200), timestamp(at+".reportedAt", p.ReportedAt),
+			short(at+".reportedActor", p.ReportedActor, domain.MaxName), short(at+".resolvedActor", p.ResolvedActor, domain.MaxName),
+			userRef(at+".reportedBy", p.ReportedBy), userRef(at+".resolvedBy", p.ResolvedBy),
+		} {
+			if err != nil {
+				return err
+			}
+		}
+		if p.ResolvedAt != nil {
+			if err := timestamp(at+".resolvedAt", *p.ResolvedAt); err != nil {
+				return err
+			}
+		}
+		problems[p.ID] = true
+		if p.IdempotencyKey != "" {
+			problemKeys[key] = true
+		}
 	}
 
 	borrowers := map[string]bool{}

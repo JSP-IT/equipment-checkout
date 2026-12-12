@@ -219,7 +219,7 @@ func (c *client) upload(path string, fields map[string]string, file string) (*ht
 	return c.do(req)
 }
 
-var leftoverKey = regexp.MustCompile(`>\s*(nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|lang|login|common|export|step|col|audit|demo|sso|mail)\.[a-z_.]+\s*<`)
+var leftoverKey = regexp.MustCompile(`>\s*(nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|lang|login|common|export|step|col|audit|demo|sso|mail|problem|care)\.[a-z_.]+\s*<`)
 
 func checkPage(t *testing.T, path, body string) {
 	t.Helper()
@@ -240,7 +240,16 @@ func TestEveryPageRendersInBothLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tablet, err := e.st.EquipmentByTag(ctx, "DEMO-TB-02") // in maintenance, with a problem report and none resolved
+	if err != nil {
+		t.Fatal(err)
+	}
+	mics, err := e.st.EquipmentByTag(ctx, "DEMO-AV-03") // with a resolved problem report
+	if err != nil {
+		t.Fatal(err)
+	}
 	pages := []string{"/", "/equipment", "/equipment?availability=on_loan", "/equipment?q=camera", "/equipment?retired=1",
+		"/equipment/" + tablet.ID, "/equipment/" + mics.ID,
 		"/equipment/new", "/equipment/" + e.available, "/equipment/" + e.onLoan, "/equipment/" + e.onLoan + "/edit",
 		"/loans", "/loans?state=overdue", "/loans?state=returned", "/loans/" + e.overdue,
 		"/borrowers", "/borrowers/new", "/borrowers/" + e.borrower, "/borrowers/" + e.borrower + "/edit",

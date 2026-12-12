@@ -38,6 +38,8 @@ type SuiteData struct {
 	Equipment  []SuiteEquipment `json:"equipment"`
 	Borrowers  []SuiteBorrower  `json:"borrowers"`
 	Loans      []SuiteLoan      `json:"loans"`
+	// Problems are the problem reports of the items (missing in exports of version 0.2 and earlier).
+	Problems []SuiteProblem `json:"problems"`
 	// ReminderDeliveries is the reminder log: a reminder in it is not sent again.
 	ReminderDeliveries []SuiteDelivery `json:"reminderDeliveries"`
 	// AuditEvents is the audit trail, oldest first. Imported entries get new numbers.
@@ -75,11 +77,35 @@ type SuiteEquipment struct {
 	Status       string  `json:"status"`
 	Notes        string  `json:"notes"`
 	ExternalRef  string  `json:"externalRef"`
-	Version      int     `json:"version"`
-	CreatedAt    string  `json:"createdAt"`
-	UpdatedAt    string  `json:"updatedAt"`
-	CreatedBy    *string `json:"createdBy"` // user ref
-	UpdatedBy    *string `json:"updatedBy"` // user ref
+	// The care dates, YYYY-MM-DD or null (missing in exports of version 0.2 and earlier).
+	InspectionDue  *string `json:"inspectionDue"`
+	CalibrationDue *string `json:"calibrationDue"`
+	WarrantyEnds   *string `json:"warrantyEnds"`
+	Version        int     `json:"version"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+	CreatedBy      *string `json:"createdBy"` // user ref
+	UpdatedBy      *string `json:"updatedBy"` // user ref
+}
+
+// SuiteProblem is a problem report of an item. SourceURL links back to the record in another app, such as a
+// handover in Handover Log; IdempotencyKey keeps a report from being made twice.
+type SuiteProblem struct {
+	ID             string  `json:"id"`
+	EquipmentID    string  `json:"equipmentId"`
+	Kind           string  `json:"kind"`
+	Note           string  `json:"note"`
+	Maintenance    bool    `json:"maintenance"`
+	SourceApp      string  `json:"sourceApp"`
+	SourceTitle    string  `json:"sourceTitle"`
+	SourceURL      string  `json:"sourceUrl"`
+	IdempotencyKey string  `json:"idempotencyKey"`
+	ReportedAt     string  `json:"reportedAt"`
+	ReportedBy     *string `json:"reportedBy"` // user ref
+	ReportedActor  string  `json:"reportedActor"`
+	ResolvedAt     *string `json:"resolvedAt"`
+	ResolvedBy     *string `json:"resolvedBy"` // user ref
+	ResolvedActor  string  `json:"resolvedActor"`
 }
 
 // SuiteBorrower is a borrower.
@@ -143,7 +169,7 @@ type SuiteAuditEvent struct {
 // Counts returns the number of records per kind, as the export and import report them.
 func (d SuiteData) Counts() map[string]int {
 	return map[string]int{"categories": len(d.Categories), "equipment": len(d.Equipment), "borrowers": len(d.Borrowers),
-		"loans": len(d.Loans), "reminderDeliveries": len(d.ReminderDeliveries), "auditEvents": len(d.AuditEvents)}
+		"loans": len(d.Loans), "problems": len(d.Problems), "reminderDeliveries": len(d.ReminderDeliveries), "auditEvents": len(d.AuditEvents)}
 }
 
 // UserRef is the ref of a local user in an export.
@@ -184,7 +210,7 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 		return nil, SuiteData{}, err
 	}
 	data := SuiteData{Categories: []SuiteCategory{}, Equipment: []SuiteEquipment{}, Borrowers: []SuiteBorrower{},
-		Loans: []SuiteLoan{}, ReminderDeliveries: []SuiteDelivery{}, AuditEvents: []SuiteAuditEvent{}}
+		Loans: []SuiteLoan{}, Problems: []SuiteProblem{}, ReminderDeliveries: []SuiteDelivery{}, AuditEvents: []SuiteAuditEvent{}}
 	data.Settings = SuiteSettings{OrgName: l.OrgName, DefaultLoanDays: l.DefaultLoanDays, ReminderBefore: l.ReminderBefore,
 		ReminderOverdue: l.ReminderOverdue, RemindBorrowers: l.RemindBorrowers, RemindStaff: l.RemindStaff}
 
@@ -205,15 +231,18 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 	}
 
 	if err := scanAll(ctx, tx, `SELECT id, asset_tag, name, category_id, description, serial_number, location, condition, status, notes,
-		external_ref, version, created_at, updated_at, created_by, updated_by FROM equipment ORDER BY created_at, id`, func(rows *sql.Rows) error {
+		external_ref, inspection_due, calibration_due, warranty_ends, version, created_at, updated_at, created_by, updated_by
+		FROM equipment ORDER BY created_at, id`, func(rows *sql.Rows) error {
 		var e SuiteEquipment
-		var category sql.NullString
+		var category, inspection, calibration, warranty sql.NullString
 		var createdBy, updatedBy sql.NullInt64
 		if err := rows.Scan(&e.ID, &e.AssetTag, &e.Name, &category, &e.Description, &e.SerialNumber, &e.Location, &e.Condition,
-			&e.Status, &e.Notes, &e.ExternalRef, &e.Version, &e.CreatedAt, &e.UpdatedAt, &createdBy, &updatedBy); err != nil {
+			&e.Status, &e.Notes, &e.ExternalRef, &inspection, &calibration, &warranty, &e.Version, &e.CreatedAt, &e.UpdatedAt,
+			&createdBy, &updatedBy); err != nil {
 			return err
 		}
 		e.CategoryID, e.CreatedBy, e.UpdatedBy = optText(category), userRef(createdBy), userRef(updatedBy)
+		e.InspectionDue, e.CalibrationDue, e.WarrantyEnds = optText(inspection), optText(calibration), optText(warranty)
 		data.Equipment = append(data.Equipment, e)
 		return nil
 	}); err != nil {
@@ -248,6 +277,22 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 		l.ReturnedAt, l.ReturnCondition, l.OverdueNotified = optText(returned), optText(condition), optText(notified)
 		l.CheckedOutBy, l.ReturnedBy = userRef(by), userRef(returnedBy)
 		data.Loans = append(data.Loans, l)
+		return nil
+	}); err != nil {
+		return nil, SuiteData{}, err
+	}
+
+	if err := scanAll(ctx, tx, `SELECT id, equipment_id, kind, note, maintenance, source_app, source_title, source_url, idempotency_key,
+		reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor FROM equipment_problems ORDER BY reported_at, id`, func(rows *sql.Rows) error {
+		var p SuiteProblem
+		var resolved sql.NullString
+		var by, resolvedBy sql.NullInt64
+		if err := rows.Scan(&p.ID, &p.EquipmentID, &p.Kind, &p.Note, &p.Maintenance, &p.SourceApp, &p.SourceTitle, &p.SourceURL,
+			&p.IdempotencyKey, &p.ReportedAt, &by, &p.ReportedActor, &resolved, &resolvedBy, &p.ResolvedActor); err != nil {
+			return err
+		}
+		p.ReportedBy, p.ResolvedAt, p.ResolvedBy = userRef(by), optText(resolved), userRef(resolvedBy)
+		data.Problems = append(data.Problems, p)
 		return nil
 	}); err != nil {
 		return nil, SuiteData{}, err
@@ -438,10 +483,20 @@ func (s *Store) SuiteImport(ctx context.Context, users []SuiteUser, data SuiteDa
 		}
 		for _, e := range data.Equipment {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO equipment (id, asset_tag, name, category_id, description, serial_number, location,
-				condition, status, notes, external_ref, version, created_at, updated_at, created_by, updated_by)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				condition, status, notes, external_ref, inspection_due, calibration_due, warranty_ends, version, created_at, updated_at,
+				created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				e.ID, e.AssetTag, e.Name, text(e.CategoryID), e.Description, e.SerialNumber, e.Location, e.Condition, e.Status, e.Notes,
-				e.ExternalRef, max(e.Version, 1), utcText(e.CreatedAt), utcText(e.UpdatedAt), ref(e.CreatedBy), ref(e.UpdatedBy)); err != nil {
+				e.ExternalRef, text(e.InspectionDue), text(e.CalibrationDue), text(e.WarrantyEnds), max(e.Version, 1), utcText(e.CreatedAt),
+				utcText(e.UpdatedAt), ref(e.CreatedBy), ref(e.UpdatedBy)); err != nil {
+				return err
+			}
+		}
+		for _, p := range data.Problems {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO equipment_problems (id, equipment_id, kind, note, maintenance, source_app,
+				source_title, source_url, idempotency_key, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, p.EquipmentID, p.Kind, p.Note, p.Maintenance, p.SourceApp, p.SourceTitle, p.SourceURL, p.IdempotencyKey,
+				utcText(p.ReportedAt), ref(p.ReportedBy), p.ReportedActor, utcPtr(p.ResolvedAt), ref(p.ResolvedBy), p.ResolvedActor); err != nil {
 				return err
 			}
 		}

@@ -67,6 +67,24 @@
 {{template "field-error" (.L.T (err $e "external_ref"))}}
 </label>
 </fieldset>
+<fieldset>
+<legend>{{.L.T "equipment.care"}}</legend>
+<p><small>{{.L.T "equipment.care_help"}}</small></p>
+<div class="grid">
+<label>{{.L.T "field.inspection_due"}}
+<input type="date" name="inspection_due" value="{{$f.InspectionDue}}"{{if err $e "inspection_due"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "inspection_due"))}}
+</label>
+<label>{{.L.T "field.calibration_due"}}
+<input type="date" name="calibration_due" value="{{$f.CalibrationDue}}"{{if err $e "calibration_due"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "calibration_due"))}}
+</label>
+<label>{{.L.T "field.warranty_ends"}}
+<input type="date" name="warranty_ends" value="{{$f.WarrantyEnds}}"{{if err $e "warranty_ends"}} aria-invalid="true"{{end}}>
+{{template "field-error" (.L.T (err $e "warranty_ends"))}}
+</label>
+</div>
+</fieldset>
 <div class="form-actions">
 <button type="submit">{{.L.T "common.save"}}</button>
 <a href="{{if $f.ID}}/equipment/{{$f.ID}}{{else}}/equipment{{end}}" role="button" class="secondary outline">{{.L.T "common.cancel"}}</a>

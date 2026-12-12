@@ -69,8 +69,13 @@ func TestSuiteFeed(t *testing.T) {
 	}
 	kinds := map[string]int{}
 	for i, it := range f.Items {
-		kinds[strings.SplitN(it.ID, ":", 2)[0]]++
-		if !strings.HasPrefix(it.URL, "http://lending.example.test/loans/") {
+		kind := strings.SplitN(it.ID, ":", 2)[0]
+		kinds[kind]++
+		want := "http://lending.example.test/loans/"
+		if kind == "inspection" || kind == "calibration" || kind == "warranty" {
+			want = "http://lending.example.test/equipment/"
+		}
+		if !strings.HasPrefix(it.URL, want) {
 			t.Errorf("item %s: url %q", it.ID, it.URL)
 		}
 		if i > 0 && it.Time < f.Items[i-1].Time {
@@ -84,8 +89,9 @@ func TestSuiteFeed(t *testing.T) {
 			t.Errorf("item %s shows an email address", it.ID)
 		}
 	}
-	// One demo loan is due today, one item was checked out and one returned earlier today.
-	if kinds["due"] != 1 || kinds["checkout"] != 1 || kinds["return"] != 1 {
+	// One demo loan is due today, one item was checked out and one returned earlier today, and the laser level is due
+	// for calibration today.
+	if kinds["due"] != 1 || kinds["checkout"] != 1 || kinds["return"] != 1 || kinds["calibration"] != 1 || len(kinds) != 4 {
 		t.Errorf("items by kind: %v", kinds)
 	}
 
@@ -113,15 +119,42 @@ func TestSuiteAgenda(t *testing.T) {
 	}
 	a := decodeAs[agendaResponse](t, body)
 	open, _ := e.st.ListLoans(context.Background(), store.LoanFilter{OpenOnly: true, Today: testToday})
-	if a.From != from.String() || a.To != to.String() || len(a.Items) != len(open) || len(open) == 0 {
-		t.Fatalf("agenda: %d items for %d open loans", len(a.Items), len(open))
+	if a.From != from.String() || a.To != to.String() || len(open) == 0 {
+		t.Fatalf("agenda: %+v", a)
 	}
+	// The open loans, and the demo items' care dates in the 30 days on either side: the ladder's inspection 5 days
+	// ago, the laser level's calibration today and the drill's warranty end in 20 days. The projector's inspection
+	// (45 days) and the camera's warranty (200 days) are later.
+	byKind := map[string]int{}
 	for i, it := range a.Items {
-		if !strings.HasPrefix(it.ID, "due:") || !it.AllDay || it.Kind != "agenda" || !strings.HasPrefix(it.Title, "Erääntyy") {
+		kind := strings.SplitN(it.ID, ":", 2)[0]
+		byKind[kind]++
+		title := map[string]string{"due": "Erääntyy", "inspection": "Tarkastus erääntyy", "calibration": "Kalibrointi erääntyy",
+			"warranty": "Takuu päättyy"}[kind]
+		if title == "" || !it.AllDay || it.Kind != "agenda" || !strings.HasPrefix(it.Title, title) {
 			t.Errorf("item %+v", it)
 		}
 		if i > 0 && it.Time < a.Items[i-1].Time {
 			t.Error("items are not in time order")
+		}
+	}
+	if byKind["due"] != len(open) || byKind["inspection"] != 1 || byKind["calibration"] != 1 || byKind["warranty"] != 1 || len(byKind) != 4 {
+		t.Errorf("items by kind %v for %d open loans", byKind, len(open))
+	}
+	// A retired item's dates are left out.
+	ladder, err := e.st.EquipmentByTag(context.Background(), "DEMO-TL-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := store.InputOf(ladder)
+	in.Status = domain.StatusRetired
+	if _, err := e.st.UpdateEquipment(context.Background(), ladder.ID, ladder.Version, in, store.SystemActor); err != nil {
+		t.Fatal(err)
+	}
+	_, body = suiteCall(e, http.MethodGet, "/api/suite/agenda?from="+from.String()+"&to="+to.String(), staffToken(t, p), nil)
+	for _, it := range decodeAs[agendaResponse](t, body).Items {
+		if strings.HasPrefix(it.ID, "inspection:") {
+			t.Errorf("retired item in the agenda: %+v", it)
 		}
 	}
 	// The feed and the agenda give a loan the same ID.
@@ -212,12 +245,18 @@ func fillSuiteData(e *env) {
 	must(err)
 	light, err := e.st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "ST-1", Name: "Spot light", CategoryID: cat, SerialNumber: "L-9",
 		Location: "Stage store", Condition: domain.ConditionGood, Status: domain.StatusActive, Notes: "Two\nlines",
-		ExternalRef: "https://inventory.old.example/items/7"}, admin)
+		ExternalRef: "https://inventory.old.example/items/7", InspectionDue: testToday.AddDays(40), WarrantyEnds: testToday.AddDays(-3)}, admin)
 	must(err)
 	stand, err := e.st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "ST-2", Name: "Stand", Condition: domain.ConditionFair,
-		Status: domain.StatusMaintenance}, store.Actor{UserID: e.user, Name: "user"})
+		Status: domain.StatusMaintenance, CalibrationDue: testToday.AddDays(9)}, store.Actor{UserID: e.user, Name: "user"})
 	must(err)
-	_ = stand
+	_, _, _, err = e.st.ReportProblem(ctx, store.ProblemInput{EquipmentID: light.ID, Kind: domain.ProblemBroken, Note: "Flickers\nat full power",
+		SourceApp: "handover-log", SourceTitle: "Morning handover", SourceURL: "https://handovers.old.example/handovers/5",
+		IdempotencyKey: "handover-log:equipment-problem:p-1"}, store.Actor{UserID: e.user, Name: "user"})
+	must(err)
+	fixed, _, _, err := e.st.ReportProblem(ctx, store.ProblemInput{EquipmentID: stand.ID, Kind: domain.ProblemMissing}, admin)
+	must(err)
+	must(e.st.ResolveProblem(ctx, stand.ID, fixed.ID, admin))
 	kim := e.realBorrower("Kim Example")
 	gone := e.realBorrower("Gone Example")
 	loan, err := e.st.Checkout(ctx, store.CheckoutInput{EquipmentID: light.ID, BorrowerID: gone.ID, DueDate: testToday.AddDays(2), Note: "Show",
@@ -290,6 +329,9 @@ func normalized(t *testing.T, doc suiteExportDocument) store.SuiteData {
 	for i := range d.Loans {
 		d.Loans[i].CheckedOutBy, d.Loans[i].ReturnedBy = ref(d.Loans[i].CheckedOutBy), ref(d.Loans[i].ReturnedBy)
 	}
+	for i := range d.Problems {
+		d.Problems[i].ReportedBy, d.Problems[i].ResolvedBy = ref(d.Problems[i].ReportedBy), ref(d.Problems[i].ResolvedBy)
+	}
 	for i := range d.ReminderDeliveries {
 		d.ReminderDeliveries[i].ID = 0
 	}
@@ -318,7 +360,7 @@ func TestSuiteExportAndImportRoundTrip(t *testing.T) {
 			t.Errorf("demo item %s exported", it.AssetTag)
 		}
 	}
-	want := map[string]int{"categories": 1, "equipment": 2, "borrowers": 2, "loans": 2, "reminderDeliveries": 1}
+	want := map[string]int{"categories": 1, "equipment": 2, "borrowers": 2, "loans": 2, "problems": 2, "reminderDeliveries": 1}
 	for k, n := range want {
 		if doc.Counts[k] != n {
 			t.Errorf("%s: %d, want %d", k, doc.Counts[k], n)
@@ -347,7 +389,8 @@ func TestSuiteExportAndImportRoundTrip(t *testing.T) {
 		t.Fatalf("status before: %d %+v", resp.StatusCode, st)
 	}
 	resp, body = suiteCall(b, http.MethodPost, "/api/suite/import", token,
-		importBody(t, "export-1", doc, urlRewrite{From: "https://inventory.old.example", To: "https://inventory.new.example"}))
+		importBody(t, "export-1", doc, urlRewrite{From: "https://inventory.old.example", To: "https://inventory.new.example"},
+			urlRewrite{From: "https://handovers.old.example", To: "https://handovers.new.example"}))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("import: %d %s", resp.StatusCode, body)
 	}
@@ -360,11 +403,18 @@ func TestSuiteExportAndImportRoundTrip(t *testing.T) {
 		t.Errorf("status after: %+v", st)
 	}
 
-	// Exporting again gives the same data, with the rewritten link.
+	// Exporting again gives the same data, with the rewritten links.
 	again := exportDocument(b, token)
 	got, wantData := normalized(t, again), normalized(t, doc)
 	for i := range wantData.Equipment {
 		wantData.Equipment[i].ExternalRef = strings.Replace(wantData.Equipment[i].ExternalRef, "inventory.old.example", "inventory.new.example", 1)
+	}
+	for i := range wantData.Problems {
+		wantData.Problems[i].SourceURL = strings.Replace(wantData.Problems[i].SourceURL, "handovers.old.example", "handovers.new.example", 1)
+	}
+	if !strings.Contains(mustJSON(t, got.Problems), "https://handovers.new.example/handovers/5") ||
+		!strings.Contains(mustJSON(t, got.Equipment), `"inspectionDue":"`+testToday.AddDays(40).String()+`"`) {
+		t.Errorf("problems %s, equipment %s", mustJSON(t, got.Problems), mustJSON(t, got.Equipment))
 	}
 	if g, w := mustJSON(t, got), mustJSON(t, wantData); g != w {
 		t.Errorf("round trip differs:\n got %s\nwant %s", g, w)
@@ -449,7 +499,12 @@ func TestSuiteImportValidation(t *testing.T) {
 				d.Data.Loans[i].ReturnedAt = nil
 			}
 		}), 400, "invalid_document"},
-		"bad rewrite": {importBody(t, "x", doc, urlRewrite{From: "ftp://a", To: "https://b"}), 400, "invalid_document"},
+		"bad rewrite":      {importBody(t, "x", doc, urlRewrite{From: "ftp://a", To: "https://b"}), 400, "invalid_document"},
+		"bad care date":    {bad(func(d *suiteExportDocument) { d.Data.Equipment[0].WarrantyEnds = ptr("2026-02-30") }), 400, "invalid_document"},
+		"problem kind":     {bad(func(d *suiteExportDocument) { d.Data.Problems[0].Kind = "lost" }), 400, "invalid_document"},
+		"problem item":     {bad(func(d *suiteExportDocument) { d.Data.Problems[0].EquipmentID = "00000000-0000-4000-8000-000000000000" }), 400, "invalid_document"},
+		"problem source":   {bad(func(d *suiteExportDocument) { d.Data.Problems[0].SourceURL = "javascript:alert(1)" }), 400, "invalid_document"},
+		"problem user ref": {bad(func(d *suiteExportDocument) { d.Data.Problems[0].ReportedBy = ptr("u404") }), 400, "invalid_document"},
 	}
 	for name, c := range cases {
 		resp, body := suiteCall(b, http.MethodPost, "/api/suite/import", token, c.body)

@@ -24,7 +24,7 @@ import (
 // Columns of the files.
 var (
 	equipmentColumns = []string{"id", "asset_tag", "name", "category", "serial_number", "location", "condition", "status",
-		"availability", "due_date", "description", "notes", "external_ref", "updated_at"}
+		"availability", "due_date", "description", "notes", "external_ref", "inspection_due", "calibration_due", "warranty_ends", "updated_at"}
 	borrowerColumns = []string{"id", "name", "reference", "group", "email", "active", "open_loans", "notes"}
 	loanColumns     = []string{"id", "asset_tag", "equipment", "borrower", "reference", "checked_out_at", "due_date", "returned_at",
 		"state", "days_overdue", "return_condition", "checked_out_by", "returned_by", "checkout_note", "return_note", "external_ref"}
@@ -81,7 +81,7 @@ func (s *Server) exportEquipment(w http.ResponseWriter, r *http.Request, req *re
 		}
 		rows = append(rows, []string{e.ID, e.AssetTag, e.Name, e.CategoryName, e.SerialNumber, e.Location, l.Condition(e.Condition),
 			l.ItemStatus(e.Status), l.Availability(e.Availability()), due, e.Description, e.Notes, e.ExternalRef,
-			e.UpdatedAt.In(s.cfg.Location).Format("2006-01-02 15:04")})
+			e.InspectionDue.String(), e.CalibrationDue.String(), e.WarrantyEnds.String(), e.UpdatedAt.In(s.cfg.Location).Format("2006-01-02 15:04")})
 	}
 	s.writeCSV(w, r, req, l.T("file.equipment"), equipmentColumns, rows)
 }
@@ -152,7 +152,8 @@ var importKinds = []string{"equipment", "borrowers"}
 
 // importColumns are the columns an import reads; the others (such as availability) are ignored.
 var importColumns = map[string][]string{
-	"equipment": {"id", "asset_tag", "name", "category", "serial_number", "location", "condition", "status", "description", "notes", "external_ref"},
+	"equipment": {"id", "asset_tag", "name", "category", "serial_number", "location", "condition", "status", "description", "notes", "external_ref",
+		"inspection_due", "calibration_due", "warranty_ends"},
 	"borrowers": {"id", "name", "reference", "group", "email", "active", "notes"},
 }
 
@@ -429,10 +430,22 @@ func (s *Server) planEquipment(r *http.Request, l i18n.Localizer, d *importData,
 		category := ""
 		if found {
 			row.Action = "update"
-			in = store.EquipmentInput{AssetTag: existing.AssetTag, Name: existing.Name, Description: existing.Description,
-				SerialNumber: existing.SerialNumber, Location: existing.Location, Condition: existing.Condition, Status: existing.Status,
-				Notes: existing.Notes, ExternalRef: existing.ExternalRef}
+			in = store.InputOf(existing)
+			in.CategoryID = ""
 			category = existing.CategoryName
+		}
+		for _, c := range []struct {
+			col string
+			dst *domain.Date
+		}{{"inspection_due", &in.InspectionDue}, {"calibration_due", &in.CalibrationDue}, {"warranty_ends", &in.WarrantyEnds}} {
+			if v, ok := get(c.col); ok {
+				d, err := domain.ParseDate(strings.TrimSpace(v))
+				if err != nil {
+					errs = append(errs, l.T("col."+c.col)+": "+l.T("error.date_iso"))
+					continue
+				}
+				*c.dst = d
+			}
 		}
 		set := func(k string, dst *string) {
 			if v, ok := get(k); ok {

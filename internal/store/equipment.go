@@ -25,10 +25,14 @@ type Equipment struct {
 	Status       domain.Status
 	Notes        string
 	ExternalRef  string
-	Version      int
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Demo         bool
+	// The next inspection, the next calibration and the end of the warranty; zero when not set.
+	InspectionDue  domain.Date
+	CalibrationDue domain.Date
+	WarrantyEnds   domain.Date
+	Version        int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Demo           bool
 	// Loan is the open loan of an item that is out, or nil.
 	Loan *Loan
 }
@@ -36,6 +40,18 @@ type Equipment struct {
 // Availability tells whether the item can be lent now.
 func (e Equipment) Availability() domain.Availability {
 	return domain.AvailabilityOf(e.Status, e.Loan != nil)
+}
+
+// ServiceDates lists the item's care dates that are set: inspection, calibration, warranty.
+func (e Equipment) ServiceDates() []domain.ServiceDate {
+	var out []domain.ServiceDate
+	for _, sd := range []domain.ServiceDate{{Kind: domain.ServiceInspection, Date: e.InspectionDue},
+		{Kind: domain.ServiceCalibration, Date: e.CalibrationDue}, {Kind: domain.ServiceWarranty, Date: e.WarrantyEnds}} {
+		if !sd.Date.IsZero() {
+			out = append(out, sd)
+		}
+	}
+	return out
 }
 
 // EquipmentInput is what a form or the API gives for an item.
@@ -50,6 +66,17 @@ type EquipmentInput struct {
 	Status       domain.Status
 	Notes        string
 	ExternalRef  string
+	// Care dates; zero for none.
+	InspectionDue  domain.Date
+	CalibrationDue domain.Date
+	WarrantyEnds   domain.Date
+}
+
+// InputOf returns what an item holds as an input, for a change of some of its fields.
+func InputOf(e Equipment) EquipmentInput {
+	return EquipmentInput{AssetTag: e.AssetTag, Name: e.Name, CategoryID: e.CategoryID, Description: e.Description,
+		SerialNumber: e.SerialNumber, Location: e.Location, Condition: e.Condition, Status: e.Status, Notes: e.Notes,
+		ExternalRef: e.ExternalRef, InspectionDue: e.InspectionDue, CalibrationDue: e.CalibrationDue, WarrantyEnds: e.WarrantyEnds}
 }
 
 // Errors of the equipment register.
@@ -76,6 +103,7 @@ type EquipmentFilter struct {
 
 const equipmentSelect = `SELECT e.id, e.asset_tag, e.name, COALESCE(e.category_id, ''), COALESCE(c.name, ''), COALESCE(c.loan_days, 0),
 	e.description, e.serial_number, e.location, e.condition, e.status, e.notes, e.external_ref, e.version, e.created_at, e.updated_at, e.demo,
+	COALESCE(e.inspection_due, ''), COALESCE(e.calibration_due, ''), COALESCE(e.warranty_ends, ''),
 	COALESCE(l.id, ''), COALESCE(l.borrower_id, ''), COALESCE(b.name, ''), COALESCE(l.due_date, ''), COALESCE(l.checked_out_at, '')
 	FROM equipment e
 	LEFT JOIN categories c ON c.id = e.category_id
@@ -84,10 +112,10 @@ const equipmentSelect = `SELECT e.id, e.asset_tag, e.name, COALESCE(e.category_i
 
 func scanEquipment(row interface{ Scan(...any) error }) (Equipment, error) {
 	var e Equipment
-	var created, updated, loanID, borrowerID, borrowerName, due, out string
+	var created, updated, inspection, calibration, warranty, loanID, borrowerID, borrowerName, due, out string
 	err := row.Scan(&e.ID, &e.AssetTag, &e.Name, &e.CategoryID, &e.CategoryName, &e.LoanDays, &e.Description, &e.SerialNumber,
 		&e.Location, &e.Condition, &e.Status, &e.Notes, &e.ExternalRef, &e.Version, &created, &updated, &e.Demo,
-		&loanID, &borrowerID, &borrowerName, &due, &out)
+		&inspection, &calibration, &warranty, &loanID, &borrowerID, &borrowerName, &due, &out)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
@@ -96,6 +124,9 @@ func scanEquipment(row interface{ Scan(...any) error }) (Equipment, error) {
 	}
 	e.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	e.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
+	e.InspectionDue, _ = domain.ParseDate(inspection)
+	e.CalibrationDue, _ = domain.ParseDate(calibration)
+	e.WarrantyEnds, _ = domain.ParseDate(warranty)
 	if loanID != "" {
 		l := &Loan{ID: loanID, EquipmentID: e.ID, AssetTag: e.AssetTag, EquipmentName: e.Name, BorrowerID: borrowerID, BorrowerName: borrowerName}
 		l.DueDate, _ = domain.ParseDate(due)
@@ -181,6 +212,33 @@ func (s *Store) EquipmentByTag(ctx context.Context, tag string) (Equipment, erro
 	return scanEquipment(s.db.QueryRowContext(ctx, equipmentSelect+" WHERE e.asset_tag = ?", strings.TrimSpace(tag)))
 }
 
+// ServiceDue lists the items in use or in maintenance (not retired) that have a care date (inspection,
+// calibration or warranty end) from from to to, both included; a zero from has no lower limit. They are sorted by
+// asset tag.
+func (s *Store) ServiceDue(ctx context.Context, from, to domain.Date) ([]Equipment, error) {
+	low := "0000-00-00"
+	if !from.IsZero() {
+		low = from.String()
+	}
+	high := to.String()
+	rows, err := s.db.QueryContext(ctx, equipmentSelect+` WHERE e.status != 'retired'
+		AND ((e.inspection_due BETWEEN ? AND ?) OR (e.calibration_due BETWEEN ? AND ?) OR (e.warranty_ends BETWEEN ? AND ?))
+		ORDER BY e.asset_tag COLLATE NOCASE, e.id`, low, high, low, high, low, high)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Equipment
+	for rows.Next() {
+		e, err := scanEquipment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // AvailabilityCounts counts the items by availability.
 func (s *Store) AvailabilityCounts(ctx context.Context) (map[domain.Availability]int, error) {
 	out := map[domain.Availability]int{}
@@ -231,10 +289,11 @@ func (s *Store) CreateEquipment(ctx context.Context, in EquipmentInput, a Actor)
 
 func insertEquipment(ctx context.Context, tx *sql.Tx, id string, in EquipmentInput, now string, a Actor, demo bool) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO equipment (id, asset_tag, name, category_id, description, serial_number, location,
-		condition, status, notes, external_ref, created_at, updated_at, created_by, updated_by, demo)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		condition, status, notes, external_ref, inspection_due, calibration_due, warranty_ends, created_at, updated_at, created_by,
+		updated_by, demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.AssetTag, in.Name, nullText(in.CategoryID), in.Description, in.SerialNumber, in.Location, in.Condition, in.Status,
-		in.Notes, in.ExternalRef, now, now, a.userID(), a.userID(), demo); err != nil {
+		in.Notes, in.ExternalRef, nullText(in.InspectionDue.String()), nullText(in.CalibrationDue.String()),
+		nullText(in.WarrantyEnds.String()), now, now, a.userID(), a.userID(), demo); err != nil {
 		return err
 	}
 	return audit(ctx, tx, now, a, AuditEquipmentCreated, id, in.AssetTag, demo)
@@ -278,14 +337,18 @@ func updateEquipment(ctx context.Context, tx *sql.Tx, id string, version int, in
 	details := changed("asset_tag", old.AssetTag, in.AssetTag, "name", old.Name, in.Name, "category", old.CategoryID, in.CategoryID,
 		"description", old.Description, in.Description, "serial_number", old.SerialNumber, in.SerialNumber,
 		"location", old.Location, in.Location, "condition", string(old.Condition), string(in.Condition),
-		"status", string(old.Status), string(in.Status), "notes", old.Notes, in.Notes, "external_ref", old.ExternalRef, in.ExternalRef)
+		"status", string(old.Status), string(in.Status), "notes", old.Notes, in.Notes, "external_ref", old.ExternalRef, in.ExternalRef,
+		"inspection_due", old.InspectionDue.String(), in.InspectionDue.String(),
+		"calibration_due", old.CalibrationDue.String(), in.CalibrationDue.String(),
+		"warranty_ends", old.WarrantyEnds.String(), in.WarrantyEnds.String())
 	if details == "" {
 		return false, nil // nothing changed
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE equipment SET asset_tag = ?, name = ?, category_id = ?, description = ?, serial_number = ?,
-		location = ?, condition = ?, status = ?, notes = ?, external_ref = ?, version = version + 1, updated_at = ?, updated_by = ?
-		WHERE id = ?`, in.AssetTag, in.Name, nullText(in.CategoryID), in.Description, in.SerialNumber, in.Location, in.Condition,
-		in.Status, in.Notes, in.ExternalRef, now, a.userID(), id); err != nil {
+		location = ?, condition = ?, status = ?, notes = ?, external_ref = ?, inspection_due = ?, calibration_due = ?, warranty_ends = ?,
+		version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?`, in.AssetTag, in.Name, nullText(in.CategoryID), in.Description,
+		in.SerialNumber, in.Location, in.Condition, in.Status, in.Notes, in.ExternalRef, nullText(in.InspectionDue.String()),
+		nullText(in.CalibrationDue.String()), nullText(in.WarrantyEnds.String()), now, a.userID(), id); err != nil {
 		return false, err
 	}
 	if old.Status != in.Status {

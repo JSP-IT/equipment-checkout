@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Equipment Checkout API",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "summary": "Equipment, availability and loans of an equipment lending register.",
     "description": "The versioned API of Equipment Checkout, for other systems such as an inventory or a resource booking app. It follows the JSP-IT interoperability standard 1.0.0. Records have stable UUIDs. Lists are paged in ID order: pass the nextCursor of a page as cursor to get the next one. Errors are RFC 9457 problem details with a stable error code (error) and a message in the language of Accept-Language (fi or en, English by default). Request fields the API does not know are ignored. Writes accept an Idempotency-Key header. Items carry their version as an ETag and accept If-Match. See docs/api.md for a guide.",
     "license": {
@@ -1164,6 +1164,9 @@
           "status": "active",
           "availability": "on_loan",
           "externalRef": "INV-1042",
+          "inspectionDue": null,
+          "calibrationDue": null,
+          "warrantyEnds": "2028-11-02",
           "currentLoanId": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
           "dueDate": "2026-12-18",
           "version": 3,
@@ -1362,6 +1365,9 @@
           "status": { "$ref": "#/components/schemas/ItemStatus" },
           "availability": { "$ref": "#/components/schemas/Availability" },
           "externalRef": { "type": "string", "description": "A reference of another system, such as an inventory ID." },
+          "inspectionDue": { "type": ["string", "null"], "format": "date", "description": "The date of the next inspection, if any. Since 0.3.0." },
+          "calibrationDue": { "type": ["string", "null"], "format": "date", "description": "The date of the next calibration, if any. Since 0.3.0." },
+          "warrantyEnds": { "type": ["string", "null"], "format": "date", "description": "The date the warranty ends, if known. Since 0.3.0." },
           "currentLoanId": { "type": ["string", "null"], "format": "uuid" },
           "dueDate": { "type": ["string", "null"], "format": "date", "description": "The open loan's due date." },
           "version": { "type": "integer", "minimum": 1, "description": "Starts at 1 and grows by one with every change; see If-Match." },
@@ -1383,6 +1389,9 @@
           "status": { "$ref": "#/components/schemas/ItemStatus" },
           "notes": { "type": "string", "description": "Internal notes: stored, but not shown by the API." },
           "externalRef": { "type": "string", "maxLength": 200 },
+          "inspectionDue": { "type": ["string", "null"], "format": "date", "description": "The date of the next inspection; null or an empty string clears it." },
+          "calibrationDue": { "type": ["string", "null"], "format": "date", "description": "The date of the next calibration; null or an empty string clears it." },
+          "warrantyEnds": { "type": ["string", "null"], "format": "date", "description": "The date the warranty ends; null or an empty string clears it." },
           "version": { "type": "integer", "minimum": 1, "description": "PATCH only: the version read, as with If-Match." }
         }
       },

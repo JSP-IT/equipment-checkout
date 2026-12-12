@@ -55,6 +55,18 @@
 {{end}}
 </section>
 </div>
+<section>
+<h2>{{.L.T "dashboard.care"}}</h2>
+{{if $d.Service}}
+<ul class="care-list">
+{{range $d.Service}}
+<li><a href="/equipment/{{.Item.ID}}">{{.Item.AssetTag}} {{.Item.Name}}</a> · {{careLabel $.L .Kind}} {{$.L.Date .Date}} {{template "badge" (careBadge $.L .Kind .State)}}</li>
+{{end}}
+</ul>
+{{else}}
+<p class="muted">{{.L.T "dashboard.none_care"}}</p>
+{{end}}
+</section>
 {{end}}
 
 {{if $d.Activity}}

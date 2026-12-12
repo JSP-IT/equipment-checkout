@@ -26,6 +26,21 @@ type DemoData struct {
 	Equipment  []DemoEquipment
 	Borrowers  []BorrowerInput
 	Loans      []DemoLoan
+	Problems   []DemoProblem
+}
+
+// DemoProblem is an example problem report. It is stored as it is: it does not change the item's status (the
+// example item has the status it should have).
+type DemoProblem struct {
+	Equipment   int // index in DemoData.Equipment
+	By          int // index in DemoData.Users, or DemoCaller
+	Kind        domain.ProblemKind
+	Note        string
+	Maintenance bool
+	SourceApp   string
+	SourceTitle string
+	ReportedAt  time.Time
+	ResolvedAt  time.Time // zero: still open
 }
 
 // DemoEquipment is an example item.
@@ -61,7 +76,7 @@ func (s *Store) DemoCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM users WHERE demo = 1) + (SELECT COUNT(*) FROM categories WHERE demo = 1)
 		+ (SELECT COUNT(*) FROM equipment WHERE demo = 1) + (SELECT COUNT(*) FROM borrowers WHERE demo = 1)
-		+ (SELECT COUNT(*) FROM loans WHERE demo = 1)`).Scan(&n)
+		+ (SELECT COUNT(*) FROM loans WHERE demo = 1) + (SELECT COUNT(*) FROM equipment_problems WHERE demo = 1)`).Scan(&n)
 	return n, err
 }
 
@@ -77,6 +92,8 @@ func removeDemo(ctx context.Context, tx *sql.Tx) error {
 		// pointing at the demo items and borrowers removed below. Their reminder log goes with them.
 		"DELETE FROM loans WHERE demo = 1 OR equipment_id IN (SELECT id FROM equipment WHERE demo = 1) OR borrower_id IN (SELECT id FROM borrowers WHERE demo = 1)",
 		"DELETE FROM audit_events WHERE demo = 1",
+		// Problem reports of demo items are demo reports (see ReportProblem); they would go with the items anyway.
+		"DELETE FROM equipment_problems WHERE demo = 1 OR equipment_id IN (SELECT id FROM equipment WHERE demo = 1)",
 		"DELETE FROM equipment WHERE demo = 1",
 		"DELETE FROM borrowers WHERE demo = 1",
 		"DELETE FROM categories WHERE demo = 1",
@@ -181,6 +198,21 @@ func (s *Store) ReplaceDemo(ctx context.Context, data DemoData, caller Actor) (i
 				if err := returnLoan(ctx, tx, id, l.ReturnCondition, "", l.ReturnedAt.UTC().Format(time.RFC3339), by); err != nil {
 					return err
 				}
+			}
+			n++
+		}
+		for _, p := range data.Problems {
+			by := person(p.By)
+			var resolved, resolvedBy any
+			resolvedActor := ""
+			if !p.ResolvedAt.IsZero() {
+				resolved, resolvedBy, resolvedActor = p.ResolvedAt.UTC().Format(time.RFC3339), caller.userID(), caller.Name
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO equipment_problems (id, equipment_id, kind, note, maintenance, source_app,
+				source_title, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor, demo)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, NewID(), items[p.Equipment], p.Kind, p.Note, p.Maintenance, p.SourceApp,
+				p.SourceTitle, p.ReportedAt.UTC().Format(time.RFC3339), by.userID(), by.Name, resolved, resolvedBy, resolvedActor); err != nil {
+				return err
 			}
 			n++
 		}
