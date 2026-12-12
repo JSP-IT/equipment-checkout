@@ -10,7 +10,6 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
-	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
 
 // --- dashboard ---
@@ -265,8 +264,7 @@ func (s *Server) equipmentCheckout(w http.ResponseWriter, r *http.Request, req *
 		l, err := s.store.Checkout(r.Context(), store.CheckoutInput{EquipmentID: e.ID, BorrowerID: f.BorrowerID, DueDate: due, Note: f.Note}, req.actor())
 		switch {
 		case err == nil:
-			s.publishLoan(r, webhooks.LoanCheckedOut, l)
-			redirect(w, r, "/equipment/"+e.ID+"?notice=checked_out")
+			redirect(w, r, "/equipment/"+l.EquipmentID+"?notice=checked_out")
 			return
 		case errors.Is(err, store.ErrNotAvailable):
 			f.Errors["form"], status = "error.not_available", http.StatusConflict
@@ -443,16 +441,13 @@ func (s *Server) saveEquipment(w http.ResponseWriter, r *http.Request, req *requ
 	status := http.StatusUnprocessableEntity
 	if len(f.Errors) == 0 {
 		var e store.Equipment
-		typ := webhooks.EquipmentCreated
 		if f.ID == "" {
 			e, err = s.store.CreateEquipment(r.Context(), in, req.actor())
 		} else {
-			typ = webhooks.EquipmentUpdated
 			e, err = s.store.UpdateEquipment(r.Context(), f.ID, f.Version, in, req.actor())
 		}
 		switch {
 		case err == nil:
-			s.publishEquipment(r, typ, e)
 			notice := "saved"
 			if f.ID == "" {
 				notice = "created"
@@ -495,9 +490,6 @@ func (s *Server) equipmentDelete(w http.ResponseWriter, r *http.Request, req *re
 	case err != nil:
 		s.serverError(w, r, err)
 	default:
-		if !e.Demo {
-			s.publish(r, webhooks.EquipmentDeleted, e.ID, map[string]any{"id": e.ID, "assetTag": e.AssetTag})
-		}
 		redirect(w, r, "/equipment?notice=deleted")
 	}
 }

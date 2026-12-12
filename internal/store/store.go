@@ -26,6 +26,10 @@ var ErrNotFound = errors.New("not found")
 type Store struct {
 	db  *sql.DB
 	Now func() time.Time
+	// events turns changes into webhook events (see outbox.go); nil records none.
+	events EventMaker
+	// secrets encrypts the webhook endpoints' signing secrets (see secrets.go); nil stores them as they are.
+	secrets *secretBox
 }
 
 // Open opens (and creates or migrates) the database at path. ":memory:" gives a private in-memory database.

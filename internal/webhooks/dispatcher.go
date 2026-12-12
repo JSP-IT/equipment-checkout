@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -30,8 +31,11 @@ var Backoff = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minut
 
 // Dispatcher sends the recorded deliveries.
 type Dispatcher struct {
-	Store     *store.Store
-	Client    *http.Client // nil: a client with Timeout that does not follow redirects
+	Store *store.Store
+	// Guard decides which addresses may be connected to; it makes the client when Client is nil.
+	Guard Guard
+	// Client sends the deliveries; nil is Guard.Client() (tests give their own).
+	Client    *http.Client
 	UserAgent string
 	Logger    *slog.Logger
 	Now       func() time.Time
@@ -46,10 +50,10 @@ func (d *Dispatcher) now() time.Time {
 }
 
 func (d *Dispatcher) client() *http.Client {
-	if d.Client != nil {
-		return d.Client
+	if d.Client == nil {
+		d.Client = d.Guard.Client()
 	}
-	return &http.Client{Timeout: Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return d.Client
 }
 
 // RunOnce sends the deliveries that are due and returns how many it attempted.
@@ -88,13 +92,27 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 }
 
 // attempt sends one delivery and decides what happens next: success on 2xx; a retry on 5xx, 408, 429, a timeout or
-// a network error while MaxAge and Backoff allow; otherwise a failure for good.
+// a network error while MaxAge and Backoff allow; otherwise, also for an address the Guard refuses, a failure for
+// good.
 func (d *Dispatcher) attempt(ctx context.Context, ep store.WebhookEndpoint, del store.WebhookDelivery) store.WebhookAttempt {
 	now := d.now()
 	ts := now.Unix()
-	sig, err := Sign(ep.Secret, del.ID, ts, del.Payload)
+	if ep.SecretUnreadable {
+		return store.WebhookAttempt{Status: store.WebhookFailed, Error: store.ErrSecretUnreadable.Error()}
+	}
+	// The message ID is the event's ID, as the interoperability standard asks: the same on every retry, and the
+	// same for an event whichever endpoint gets it.
+	msgID := del.EventID
+	if msgID == "" {
+		msgID = del.ID
+	}
+	sig, err := Sign(ep.Secret, msgID, ts, del.Payload)
 	if err != nil {
 		return store.WebhookAttempt{Status: store.WebhookFailed, Error: err.Error()}
+	}
+	// Addresses saved by version 0.1 may use http to this computer; deliveries now go over https only.
+	if !strings.HasPrefix(ep.URL, "https://") {
+		return store.WebhookAttempt{Status: store.WebhookFailed, Error: "use https"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
@@ -104,13 +122,16 @@ func (d *Dispatcher) attempt(ctx context.Context, ep store.WebhookEndpoint, del 
 	}
 	req.Header.Set("Content-Type", "application/cloudevents+json; charset=utf-8")
 	req.Header.Set("User-Agent", d.UserAgent)
-	req.Header.Set("webhook-id", del.ID)
+	req.Header.Set("webhook-id", msgID)
 	req.Header.Set("webhook-timestamp", strconv.FormatInt(ts, 10))
 	req.Header.Set("webhook-signature", sig)
 	resp, err := d.client().Do(req)
 	var res store.WebhookAttempt
 	retry := false
 	switch {
+	case errors.Is(err, ErrAddressNotAllowed):
+		// A refused address is a setting to fix, not a passing failure: it is not retried.
+		res.Error = ErrAddressNotAllowed.Error()
 	case err != nil:
 		res.Error, retry = shortError(err), true
 	default:

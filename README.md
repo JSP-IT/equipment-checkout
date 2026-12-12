@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.1.1**, a security update of the first release. See the [changelog](CHANGELOG.md).
+> **Status: v0.2.0**, which adopts the [JSP-IT interoperability standard](#interoperability) 1.0.0 for the API and the webhook events. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -38,6 +38,7 @@ telemetry; email reminders use your own SMTP server.
 - [Roles](#roles)
 - [CSV import and export](#csv-import-and-export)
 - [API and webhooks](#api-and-webhooks)
+- [Interoperability](#interoperability)
 - [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
 - [Email (SMTP)](#email-smtp)
 - [Configuration](#configuration)
@@ -112,7 +113,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.1.1`, or `0.1` for the latest 0.1 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.2.0`, or `0.2` for the latest 0.2 release).
 
 ### Demo data
 
@@ -254,20 +255,48 @@ The last active administrator cannot be removed or demoted.
 For inventory, resource booking and other systems. Both are optional, and the register works without them.
 
 - **API** under `/api/v1`: equipment (list, read, add, change, delete), availability counts, categories, borrowers
-  and loans (list, read, check out, return, extend), with stable UUIDs, paging, `externalRef` for the other system's
-  IDs, optimistic locking with `If-Match`, RFC 9457 problem details and an `Idempotency-Key` header for safe retries.
-  An administrator makes **API tokens** under *Settings → API tokens*, with *read* or *write* access. With single
-  sign-on on, people's access tokens work too. The OpenAPI 3.1 document is served at `/api/v1/openapi.json` and kept
-  in [api/openapi.json](api/openapi.json).
+  and loans (list, read, check out, return, extend), with stable UUIDs, cursor paging, `externalRef` for the other
+  system's IDs, optimistic locking with `ETag` and `If-Match`, RFC 9457 problem details with a stable `error` code
+  and a `message` in Finnish or English, and an `Idempotency-Key` header for safe retries. An administrator makes
+  **API tokens** under *Settings → API tokens*, with *read* or *write* access. With single sign-on on, people's
+  access tokens work too. The OpenAPI 3.1 document is served at `/api/v1/openapi.json` and kept in
+  [api/openapi.json](api/openapi.json).
 - **Webhooks** under *Settings → Webhooks*: events about equipment created, updated and deleted and loans checked
   out, returned, extended and overdue, as CloudEvents 1.0 JSON with Standard Webhooks signatures
-  (`webhook-id`, `webhook-timestamp`, `webhook-signature`), retried with exponential backoff for about a day, with a
-  per-endpoint secret, a test event, a delivery log and a switch to turn an endpoint off. Off by default.
+  (`webhook-id`, `webhook-timestamp`, `webhook-signature`), stored with the change in one transaction and retried
+  with exponential backoff for about a day, with a per-endpoint secret (encrypted at rest), a test event, a delivery
+  log and a switch to turn an endpoint off. Only `https://` addresses outside the server's own and private networks.
+  Off by default.
 
 [docs/api.md](docs/api.md) documents the endpoints, the events and how to verify them, and
-[docs/events](docs/events) has the events' JSON schemas. The tests check the API against the OpenAPI document and
-every event against its schema. No integration with a specific inventory or booking product has been built or
-tested yet.
+[docs/events](docs/events) has the events' JSON schemas. No integration with a specific inventory or booking
+product has been built or tested yet.
+
+## Interoperability
+
+Equipment Checkout follows the
+[JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md),
+**version 1.0.0**, which lets JSP-IT apps and other systems work together over documented HTTPS and JSON without
+any shared infrastructure. The register adopts these areas of it; the tests named check each one:
+
+| Area | What the register does | Tests |
+| --- | --- | --- |
+| 1. Webhook security | `https` only; addresses on this computer, link-local (cloud metadata), special-purpose and, unless `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, private addresses refused when saved and again at connect time, against the resolved IP; no redirects or proxies. | `TestCheckURL`, `TestGuardAddresses`, `TestDeliveriesConnectOnlyToAllowedAddresses`, `TestHTTPEndpointsAreNotSentTo`, `TestWebhookEndpointAddresses` |
+| 2. Transactional outbox | Every event is stored in the same database transaction as the change it reports. | `TestChangesRecordTheirEventsInTheirTransaction`, `TestAChangeWithoutItsEventIsNotStored`, `TestEventsGoOnlyWhereWanted` |
+| 3. Event types | `fi.jsp-it.equipment-checkout.<resource>.<action>.v1`, such as `loan.checked-out.v1`; endpoints of the old `loan.checked_out.v1` moved by a migration. | `TestMigrationRenamesTheCheckoutEventType` |
+| 4. Event format and signatures | CloudEvents 1.0 valid against the standard's envelope ([copy](docs/events/standard)) and the [schema of each type](docs/events); Standard Webhooks signatures matching the standard's test vectors; `webhook-id` is the event ID. | `TestEventsMatchTheStandardAndTheirSchemas`, `TestSchemasRefuseWrongEvents`, `TestSignMatchesTheStandardVectors`, `TestVerifyMatchesTheStandardVectors` |
+| 5. API errors | Problem details with `error` (codes of the standard's list, and the register's own conflict codes) and `message` in `fi` or `en` from `Accept-Language`; validation stays 422 as in v0.1. | `TestAPIErrorMessagesFollowTheLanguage`, `TestAPIErrorCodesAreTranslated`, and every API test through `problemCode`, which validates each error answer against the standard's `error.schema.json` |
+| 6. Unknown request fields | Ignored; a body that is not JSON is still `400 invalid_json`. | `TestAPIEquipment` |
+| 7. Pagination | `limit` and an opaque `cursor`; `nextCursor` is `null` on the last page. `after` and `nextAfter` are deprecated. | `TestAPIPaging` |
+| 8. Idempotency | `Idempotency-Key` per caller, fingerprint = method + path + body, `Idempotent-Replayed: true` on a replay, `422 idempotency_key_reused`. | `TestAPIIdempotency` |
+| 9. Optimistic locking | `ETag: "<version>"` on an item's `GET`, `POST` and `PATCH`; `If-Match` with `412 version_mismatch`. | `TestAPIEquipment` |
+| 10. Webhook secrets | Encrypted at rest (AES-256-GCM) with a key file made at the first start; never logged, shown again or exported. | `TestWebhookSecretsAreEncrypted` |
+
+The API is described in [api/openapi.json](api/openapi.json) (OpenAPI 3.1), which CI lints with vacuum and the
+standard's [ruleset](api/vacuum-ruleset.yaml); `TestOpenAPIExamplesMatchTheirSchemas` validates its examples and
+`TestAPIAnswersMatchTheOpenAPISchemas` real answers against its schemas, and `TestOpenAPIDocumentsEveryRoute`
+keeps it in step with the routes. The events are listed in [docs/api.md](docs/api.md#webhook-events). Finnish
+and English stay complete: `internal/i18n` tests compare the keys of both languages.
 
 ## Single sign-on and JSP-IT Business Suite
 
@@ -361,6 +390,8 @@ All settings are environment variables. A secret can also be read from a file wi
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | –, `587`, `starttls` | See [Email](#email-smtp). |
 | `REMINDER_INTERVAL_MINUTES` | `60` | How often reminders are checked (5–1440). |
 | `WEBHOOK_INTERVAL_SECONDS` | `15` | How often webhook deliveries are sent (5–3600). |
+| `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `false` | `true` allows webhook endpoints in private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`), for a receiver in your own network. Addresses on this computer, link-local (such as cloud metadata) and other special addresses stay refused. |
+| `WEBHOOK_SECRETS_KEY_FILE` | `webhook-secrets.key` next to the database | The key that encrypts the webhook signing secrets, made at the first start (32 random bytes, base64, readable only by the register). Back it up with the database. |
 | `DEMO_DATA` | `false` | Add the demo data when there is none. Never in production. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `OIDC_ISSUER` | – | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on; needs `BASE_URL`. See [Single sign-on](#single-sign-on-and-jsp-it-business-suite). |
@@ -385,7 +416,10 @@ docker compose cp checkout:/data/backup-2026-12-09.db .
 ```
 
 Without Docker: `./equipment-checkout backup backups/checkout-2026-12-09.db`. Back up regularly and keep copies
-elsewhere. To restore, stop the register, replace `checkout.db` with the backup (and remove any `checkout.db-wal` and
+elsewhere. Keep a copy of the key file `webhook-secrets.key` (next to the database, `/data` in Docker) too: it
+encrypts the webhook signing secrets, and the `backup` command copies only the database. A database restored
+without its key works, but its webhook endpoints cannot sign until their secrets are replaced under *Settings →
+Webhooks*. To restore, stop the register, replace `checkout.db` with the backup (and remove any `checkout.db-wal` and
 `checkout.db-shm` files next to it), and start it again:
 
 ```bash
@@ -414,7 +448,9 @@ full backup: use the `backup` command for that.
 - Authorization is checked on the server for every action; checkouts are transactional, so an item is never lent
   twice.
 - Webhooks go only to `https://` addresses chosen by an administrator, are signed, and carry no borrower names or
-  email addresses.
+  email addresses. Addresses on the server itself, link-local (cloud metadata) and other special addresses, and
+  private networks unless allowed, are refused when saved and again against the resolved IP at every connection;
+  redirects are not followed. The signing secrets are encrypted at rest.
 - CSV exports neutralise spreadsheet formulas. Email subjects cannot inject headers.
 
 See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
@@ -450,6 +486,8 @@ notes are removed and the loans stay, without them.
 go test -race ./...                  # unit, HTTP, API, webhook and suite tests
 go vet ./... && gofmt -l .
 go run ./scripts/checklicenses       # dependency licences and THIRD_PARTY_LICENSES.txt
+go run github.com/daveshanley/vacuum@v0.43.0 lint --details --no-banner --no-update-check \
+  --fail-severity warn --ruleset api/vacuum-ruleset.yaml api/openapi.json   # OpenAPI lint, as in CI
 docker build -t equipment-checkout:local .
 ```
 

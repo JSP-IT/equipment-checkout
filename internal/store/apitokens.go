@@ -109,6 +109,7 @@ type IdempotentResponse struct {
 	RequestHash string
 	Status      int
 	Body        []byte
+	ETag        string // the ETag header of the answer, or ""
 }
 
 // IdempotencyTTL is how long answers are kept for retries.
@@ -119,8 +120,8 @@ const IdempotencyTTL = 24 * time.Hour
 func (s *Store) IdempotentResult(ctx context.Context, principal, key string) (IdempotentResponse, bool, error) {
 	var r IdempotentResponse
 	var body string
-	err := s.db.QueryRowContext(ctx, `SELECT request_hash, status, body FROM idempotency_keys WHERE principal = ? AND key = ? AND created_at >= ?`,
-		principal, key, s.Now().UTC().Add(-IdempotencyTTL).Format(time.RFC3339)).Scan(&r.RequestHash, &r.Status, &body)
+	err := s.db.QueryRowContext(ctx, `SELECT request_hash, status, body, etag FROM idempotency_keys WHERE principal = ? AND key = ? AND created_at >= ?`,
+		principal, key, s.Now().UTC().Add(-IdempotencyTTL).Format(time.RFC3339)).Scan(&r.RequestHash, &r.Status, &body, &r.ETag)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}
@@ -130,9 +131,9 @@ func (s *Store) IdempotentResult(ctx context.Context, principal, key string) (Id
 
 // SaveIdempotentResult stores the answer of a request with an Idempotency-Key, replacing an expired one.
 func (s *Store) SaveIdempotentResult(ctx context.Context, principal, key string, r IdempotentResponse) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO idempotency_keys (principal, key, request_hash, status, body, created_at) VALUES (?, ?, ?, ?, ?, ?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO idempotency_keys (principal, key, request_hash, status, body, etag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (principal, key) DO UPDATE SET request_hash = excluded.request_hash, status = excluded.status, body = excluded.body,
-		created_at = excluded.created_at`, principal, key, r.RequestHash, r.Status, string(r.Body), s.nowText())
+		etag = excluded.etag, created_at = excluded.created_at`, principal, key, r.RequestHash, r.Status, string(r.Body), r.ETag, s.nowText())
 	return err
 }
 

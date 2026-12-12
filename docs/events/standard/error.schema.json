@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JSP-IT API error response",
+  "description": "Body of 4xx and 5xx JSON responses: a machine-readable code, a human-readable message (required on /api/v1, optional in older suite endpoints) and optional details. The same members may be extension members of an RFC 9457 application/problem+json document, whose own members (type, title, status, detail, instance) are allowed. Clients ignore fields they do not know.",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "description": "Stable error code in snake_case from the standard's list (such as validation, not_found, version_mismatch or idempotency_key_reused) or the app's documented own codes (such as not_empty). Never translated.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "message": {
+      "description": "Human-readable explanation in the language of Accept-Language. Plain text; never shown as HTML.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "detail": {
+      "description": "Further technical detail, for example which reference in an import document is broken.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "issues": {
+      "description": "For validation errors: one entry per invalid field.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["path", "message"],
+        "properties": {
+          "path": {
+            "description": "JSON Pointer (RFC 6901) or dotted path of the field.",
+            "type": "string",
+            "maxLength": 500
+          },
+          "message": { "type": "string", "maxLength": 500 }
+        }
+      }
+    }
+  }
+}

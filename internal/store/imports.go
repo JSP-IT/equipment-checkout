@@ -24,7 +24,8 @@ type ImportResult struct {
 	CreatedIDs, UpdatedIDs      []string
 }
 
-// ImportEquipment stores the rows of an equipment import in one transaction.
+// ImportEquipment stores the rows of an equipment import, with the events of the items created and changed, in
+// one transaction.
 func (s *Store) ImportEquipment(ctx context.Context, rows []ImportEquipmentRow, a Actor) (ImportResult, error) {
 	var res ImportResult
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -67,6 +68,9 @@ func (s *Store) ImportEquipment(ctx context.Context, rows []ImportEquipmentRow, 
 				if err := insertEquipment(ctx, tx, id, in, now, a, false); err != nil {
 					return rowError(i, uniqueErr(err, "asset_tag", ErrAssetTagTaken))
 				}
+				if err := s.recordEquipment(ctx, tx, ChangeEquipmentCreated, id); err != nil {
+					return err
+				}
 				res.Created++
 				res.CreatedIDs = append(res.CreatedIDs, id)
 				continue
@@ -76,6 +80,9 @@ func (s *Store) ImportEquipment(ctx context.Context, rows []ImportEquipmentRow, 
 				return rowError(i, uniqueErr(err, "asset_tag", ErrAssetTagTaken))
 			}
 			if changed {
+				if err := s.recordEquipment(ctx, tx, ChangeEquipmentUpdated, row.ID); err != nil {
+					return err
+				}
 				res.Updated++
 				res.UpdatedIDs = append(res.UpdatedIDs, row.ID)
 			} else {

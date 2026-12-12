@@ -1,7 +1,6 @@
 package webhooks
 
 import (
-	"context"
 	"time"
 
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
@@ -95,30 +94,15 @@ func LoanOf(l store.Loan, today domain.Date) Loan {
 	return out
 }
 
+// DeletedEquipment is the data of an equipment.deleted event: the deleted item's ID and asset tag.
+type DeletedEquipment struct {
+	ID       string `json:"id"`
+	AssetTag string `json:"assetTag"`
+}
+
 func utc(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
-}
-
-// PublishOverdue records a loan.overdue event for each open loan that has become overdue on today, once per due
-// date: extending the loan and letting it become overdue again sends a new event. It returns the number of events.
-func (p *Publisher) PublishOverdue(ctx context.Context, today domain.Date) (int, error) {
-	if p == nil {
-		return 0, nil
-	}
-	loans, err := p.Store.OverdueToNotify(ctx, today)
-	if err != nil {
-		return 0, err
-	}
-	for i, l := range loans {
-		if err := p.Publish(ctx, LoanOverdue, l.ID, LoanOf(l, today)); err != nil {
-			return i, err
-		}
-		if err := p.Store.MarkOverdueNotified(ctx, l.ID, l.DueDate); err != nil {
-			return i, err
-		}
-	}
-	return len(loans), nil
 }

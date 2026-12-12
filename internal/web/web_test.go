@@ -105,7 +105,9 @@ func newEnvWith(t *testing.T, configure func(*Config)) *env {
 	if configure != nil {
 		configure(&cfg)
 	}
-	hooks := &webhooks.Publisher{Store: st, Source: webhooks.Source("test"), Now: func() time.Time { return testNow }}
+	// The changes record their events from here on, as in production; the demo data above makes none.
+	hooks := &webhooks.Publisher{Store: st, Source: webhooks.Source("test"), Location: time.UTC, Now: func() time.Time { return testNow }}
+	hooks.Attach()
 	srv, err := New(cfg, st, nil, nil, hooks, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

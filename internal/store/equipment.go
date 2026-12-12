@@ -213,12 +213,15 @@ func uniqueErr(err error, field string, replacement error) error {
 	return err
 }
 
-// CreateEquipment adds an item.
+// CreateEquipment adds an item and records its equipment.created event.
 func (s *Store) CreateEquipment(ctx context.Context, in EquipmentInput, a Actor) (Equipment, error) {
 	in = normalizeEquipment(in)
 	id := NewID()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		return insertEquipment(ctx, tx, id, in, s.nowText(), a, false)
+		if err := insertEquipment(ctx, tx, id, in, s.nowText(), a, false); err != nil {
+			return err
+		}
+		return s.recordEquipment(ctx, tx, ChangeEquipmentCreated, id)
 	})
 	if err != nil {
 		return Equipment{}, uniqueErr(err, "asset_tag", ErrAssetTagTaken)
@@ -245,13 +248,17 @@ func nullText(s string) any {
 	return s
 }
 
-// UpdateEquipment changes an item. With version > 0 the change is refused with ErrConflict when someone else
-// has changed the item since that version was read.
+// UpdateEquipment changes an item and, when anything changed, records its equipment.updated event. With
+// version > 0 the change is refused with ErrConflict when someone else has changed the item since that version was
+// read.
 func (s *Store) UpdateEquipment(ctx context.Context, id string, version int, in EquipmentInput, a Actor) (Equipment, error) {
 	in = normalizeEquipment(in)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		_, err := updateEquipment(ctx, tx, id, version, in, s.nowText(), a)
-		return err
+		changed, err := updateEquipment(ctx, tx, id, version, in, s.nowText(), a)
+		if err != nil || !changed {
+			return err
+		}
+		return s.recordEquipment(ctx, tx, ChangeEquipmentUpdated, id)
 	})
 	if err != nil {
 		return Equipment{}, uniqueErr(err, "asset_tag", ErrAssetTagTaken)
@@ -290,8 +297,8 @@ func updateEquipment(ctx context.Context, tx *sql.Tx, id string, version int, in
 	return true, audit(ctx, tx, now, a, AuditEquipmentUpdated, id, details, old.Demo)
 }
 
-// DeleteEquipment removes an item that has never been lent. Items with loans are retired instead, so that the
-// lending history stays.
+// DeleteEquipment removes an item that has never been lent and records its equipment.deleted event. Items with
+// loans are retired instead, so that the lending history stays.
 func (s *Store) DeleteEquipment(ctx context.Context, id string, a Actor) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var tag string
@@ -313,6 +320,9 @@ func (s *Store) DeleteEquipment(ctx context.Context, id string, a Actor) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM equipment WHERE id = ?", id); err != nil {
 			return err
 		}
-		return audit(ctx, tx, s.nowText(), a, AuditEquipmentDeleted, id, tag, demo)
+		if err := audit(ctx, tx, s.nowText(), a, AuditEquipmentDeleted, id, tag, demo); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Change{Kind: ChangeEquipmentDeleted, Equipment: Equipment{ID: id, AssetTag: tag, Demo: demo}})
 	})
 }

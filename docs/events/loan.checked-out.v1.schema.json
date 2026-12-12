@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/JSP-IT/equipment-checkout/blob/main/docs/events/loan.checked_out.v1.schema.json",
-  "title": "fi.jsp-it.equipment-checkout.loan.checked_out.v1",
+  "$id": "https://github.com/JSP-IT/equipment-checkout/blob/main/docs/events/loan.checked-out.v1.schema.json",
+  "title": "fi.jsp-it.equipment-checkout.loan.checked-out.v1",
   "description": "An item was checked out. A CloudEvents 1.0 event in the structured JSON format.",
   "type": "object",
   "additionalProperties": false,
@@ -30,7 +30,7 @@
       "description": "urn:jsp-it:equipment-checkout:<installation id>"
     },
     "type": {
-      "const": "fi.jsp-it.equipment-checkout.loan.checked_out.v1"
+      "const": "fi.jsp-it.equipment-checkout.loan.checked-out.v1"
     },
     "time": {
       "type": "string",

@@ -11,17 +11,19 @@ import (
 
 // WebhookEndpoint is a receiver of webhook events.
 type WebhookEndpoint struct {
-	ID             string
-	URL            string
-	Description    string
-	Secret         string
-	Events         []string // event types; empty for all
-	Active         bool
-	DisabledReason string // why the app turned it off, or ""
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Pending        int // deliveries waiting
-	Failed         int // deliveries that failed for good, in the log
+	ID          string
+	URL         string
+	Description string
+	// Secret is the signing secret in clear text; "" when it cannot be decrypted (SecretUnreadable).
+	Secret           string
+	SecretUnreadable bool
+	Events           []string // event types; empty for all
+	Active           bool
+	DisabledReason   string // why the app turned it off, or ""
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Pending          int // deliveries waiting
+	Failed           int // deliveries that failed for good, in the log
 }
 
 // Wants reports whether the endpoint receives events of type typ.
@@ -38,9 +40,9 @@ const (
 
 // WebhookDelivery is one event to one endpoint, with the state of its attempts.
 type WebhookDelivery struct {
-	ID             string // the webhook-id header, the same on every attempt
+	ID             string
 	EndpointID     string
-	EventID        string
+	EventID        string // also the webhook-id header, the same on every attempt
 	EventType      string
 	Subject        string
 	Payload        []byte
@@ -58,18 +60,26 @@ const endpointSelect = `SELECT w.id, w.url, w.description, w.secret, w.events, w
 	(SELECT COUNT(*) FROM webhook_deliveries d WHERE d.endpoint_id = w.id AND d.status = 'failed')
 	FROM webhook_endpoints w`
 
-func scanEndpoint(row interface{ Scan(...any) error }) (WebhookEndpoint, error) {
+func (s *Store) scanEndpoint(row interface{ Scan(...any) error }) (WebhookEndpoint, error) {
 	var e WebhookEndpoint
-	var events, created, updated string
-	err := row.Scan(&e.ID, &e.URL, &e.Description, &e.Secret, &events, &e.Active, &e.DisabledReason, &created, &updated, &e.Pending, &e.Failed)
+	var secret, events, created, updated string
+	err := row.Scan(&e.ID, &e.URL, &e.Description, &secret, &events, &e.Active, &e.DisabledReason, &created, &updated, &e.Pending, &e.Failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
-	e.Events = strings.Fields(events)
+	if err != nil {
+		return e, err
+	}
+	if e.Secret, err = s.openSecret(e.ID, secret); err != nil {
+		e.Secret, e.SecretUnreadable = "", true
+	}
+	e.Events = splitEvents(events)
 	e.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	e.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
-	return e, err
+	return e, nil
 }
+
+func splitEvents(events string) []string { return strings.Fields(events) }
 
 // WebhookEndpoints lists the endpoints, the oldest first.
 func (s *Store) WebhookEndpoints(ctx context.Context) ([]WebhookEndpoint, error) {
@@ -80,7 +90,7 @@ func (s *Store) WebhookEndpoints(ctx context.Context) ([]WebhookEndpoint, error)
 	defer rows.Close()
 	var out []WebhookEndpoint
 	for rows.Next() {
-		e, err := scanEndpoint(rows)
+		e, err := s.scanEndpoint(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +101,7 @@ func (s *Store) WebhookEndpoints(ctx context.Context) ([]WebhookEndpoint, error)
 
 // WebhookEndpoint returns an endpoint.
 func (s *Store) WebhookEndpoint(ctx context.Context, id string) (WebhookEndpoint, error) {
-	return scanEndpoint(s.db.QueryRowContext(ctx, endpointSelect+" WHERE w.id = ?", id))
+	return s.scanEndpoint(s.db.QueryRowContext(ctx, endpointSelect+" WHERE w.id = ?", id))
 }
 
 // CreateWebhookEndpoint adds an endpoint with its secret.
@@ -100,7 +110,7 @@ func (s *Store) CreateWebhookEndpoint(ctx context.Context, e WebhookEndpoint, a 
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		now := s.nowText()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO webhook_endpoints (id, url, description, secret, events, active, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, e.URL, strings.TrimSpace(e.Description), e.Secret, strings.Join(e.Events, " "), now, now); err != nil {
+			VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, e.URL, strings.TrimSpace(e.Description), s.sealSecret(id, e.Secret), strings.Join(e.Events, " "), now, now); err != nil {
 			return err
 		}
 		return audit(ctx, tx, now, a, AuditWebhookChanged, id, "created", false)
@@ -134,7 +144,7 @@ func (s *Store) UpdateWebhookEndpoint(ctx context.Context, e WebhookEndpoint, a 
 func (s *Store) SetWebhookSecret(ctx context.Context, id, secret string, a Actor) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		now := s.nowText()
-		res, err := tx.ExecContext(ctx, "UPDATE webhook_endpoints SET secret = ?, updated_at = ? WHERE id = ?", secret, now, id)
+		res, err := tx.ExecContext(ctx, "UPDATE webhook_endpoints SET secret = ?, updated_at = ? WHERE id = ?", s.sealSecret(id, secret), now, id)
 		if err != nil {
 			return err
 		}
@@ -171,23 +181,37 @@ func (s *Store) DeleteWebhookEndpoint(ctx context.Context, id string, a Actor) e
 	})
 }
 
-// EnqueueWebhook records an event for every active endpoint that wants it (or only for endpointID when it is
-// given, for a test event) and returns the number of deliveries made. The first attempt is due at once.
-func (s *Store) EnqueueWebhook(ctx context.Context, eventID, typ, subject string, payload []byte, endpointID string) (int, error) {
-	endpoints, err := s.WebhookEndpoints(ctx)
-	if err != nil {
-		return 0, err
-	}
+// EnqueueWebhook records an event that is not about a stored change (such as a test event) for every active
+// endpoint that wants it, or only for endpointID when it is given, and returns the number of deliveries made. The
+// events of changes are recorded with the changes themselves (see outbox.go). The first attempt is due at once.
+func (s *Store) EnqueueWebhook(ctx context.Context, ev OutboxEvent, endpointID string) (int, error) {
 	n := 0
-	err = s.inTx(ctx, func(tx *sql.Tx) error {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		now := s.nowText()
-		for _, e := range endpoints {
-			if endpointID != "" && e.ID != endpointID || endpointID == "" && (!e.Active || !e.Wants(typ)) {
-				continue
+		var endpoints []WebhookEndpoint
+		if endpointID != "" {
+			var events string
+			err := tx.QueryRowContext(ctx, "SELECT events FROM webhook_endpoints WHERE id = ?", endpointID).Scan(&events)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO webhook_deliveries (id, endpoint_id, event_id, event_type, subject, payload, status,
-				next_attempt_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-				NewID(), e.ID, eventID, typ, subject, string(payload), now, now, now); err != nil {
+			if err != nil {
+				return err
+			}
+			endpoints = []WebhookEndpoint{{ID: endpointID}} // a test event goes to its endpoint whatever it wants
+		} else {
+			all, err := activeEndpoints(ctx, tx)
+			if err != nil {
+				return err
+			}
+			for _, e := range all {
+				if e.Wants(ev.Type) {
+					endpoints = append(endpoints, e)
+				}
+			}
+		}
+		for _, e := range endpoints {
+			if err := insertDelivery(ctx, tx, e.ID, &ev, now); err != nil {
 				return err
 			}
 			n++

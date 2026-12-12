@@ -22,8 +22,9 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=local-dev-password DEMO_DATA=true g
 
 Open http://127.0.0.1:8080. Delete the `data` folder to start over. To try reminders without a real mail server,
 run a local test SMTP server (for example Mailpit) and set `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`,
-`SMTP_SECURITY=none` and `SMTP_FROM=lending@example.com`. To try webhooks, add an endpoint with a local receiver's
-`http://localhost:…` address under *Settings → Webhooks*.
+`SMTP_SECURITY=none` and `SMTP_FROM=lending@example.com`. Webhooks go only to `https://` addresses outside
+this computer: to try them, use a receiver with a TLS certificate in your network and set
+`WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, or a public test receiver. The tests use `httptest` TLS servers.
 
 ## Before you open a pull request
 

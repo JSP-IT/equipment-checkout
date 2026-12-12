@@ -1,0 +1,138 @@
+{
+  "description": "Test vectors for signing and verifying webhook deliveries of the JSP-IT application interoperability standard (Standard Webhooks, symmetric signatures). Bodies are exact UTF-8 strings: sign and verify the bytes as sent, never a re-serialized JSON value. Keys here are test values only; they are stored without the whsec_ prefix so that secret scanners do not mistake them for real secrets.",
+  "algorithm": "signature = 'v1,' + base64(HMAC-SHA256(key = base64-decoded value of 'key', which users see as the secret 'whsec_' + key, message = webhook-id + '.' + webhook-timestamp + '.' + body)); webhook-signature holds one or more signatures separated by spaces",
+  "toleranceSeconds": 300,
+  "signing": [
+    {
+      "name": "standard-webhooks-reference",
+      "note": "Same result as the Standard Webhooks reference library for Python (standardwebhooks 1.4.2).",
+      "key": "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "webhookId": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+      "webhookTimestamp": 1614265330,
+      "body": "{\"test\": 2432232314}",
+      "signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    },
+    {
+      "name": "jsp-it-event-current-secret",
+      "note": "The CloudEvent of examples/event.record-created.json, serialized without spaces.",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "webhookId": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+      "webhookTimestamp": 1796805005,
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+    },
+    {
+      "name": "jsp-it-event-previous-secret",
+      "note": "The same delivery signed with the previous secret during a rotation.",
+      "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "webhookId": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+      "webhookTimestamp": 1796805005,
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "signature": "v1,t+C2vu/IZVNaG6+x7sjMfazt00D2ngRltquglvvysJk="
+    }
+  ],
+  "verification": [
+    {
+      "name": "valid",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "valid"
+    },
+    {
+      "name": "valid-during-rotation",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,t+C2vu/IZVNaG6+x7sjMfazt00D2ngRltquglvvysJk= v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "valid"
+    },
+    {
+      "name": "only-previous-secret",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,t+C2vu/IZVNaG6+x7sjMfazt00D2ngRltquglvvysJk="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "invalid",
+      "reason": "no signature matches the receiver's secret"
+    },
+    {
+      "name": "tampered-body",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"done\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "invalid",
+      "reason": "the body differs from the signed body"
+    },
+    {
+      "name": "other-webhook-id",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "7c2d9e41-5a6b-4c8d-9e0f-1a2b3c4d5e6f",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "invalid",
+      "reason": "the webhook-id differs from the signed one"
+    },
+    {
+      "name": "timestamp-too-old",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805306,
+      "expected": "invalid",
+      "reason": "webhook-timestamp is more than toleranceSeconds before now"
+    },
+    {
+      "name": "timestamp-in-future",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v1,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796804704,
+      "expected": "invalid",
+      "reason": "webhook-timestamp is more than toleranceSeconds after now"
+    },
+    {
+      "name": "unsupported-version-only",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "headers": {
+        "webhook-id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+        "webhook-timestamp": "1796805005",
+        "webhook-signature": "v2a,PkOA3ZoLZIX4SHmIGcIOJMYKAfR5pntBDqOXA3a0ICA="
+      },
+      "body": "{\"specversion\":\"1.0\",\"id\":\"0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b\",\"source\":\"urn:jsp-it:example-app:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77\",\"type\":\"fi.jsp-it.example-app.record.created.v1\",\"time\":\"2026-12-09T08:30:00Z\",\"subject\":\"rec-1024\",\"datacontenttype\":\"application/json\",\"data\":{\"id\":\"rec-1024\",\"name\":\"Fire safety inspection\",\"status\":\"open\",\"dueDate\":\"2027-01-15\",\"owner\":\"u-17\",\"updatedAt\":\"2026-12-09T08:30:00Z\",\"url\":\"https://example-app.example.com/records/rec-1024\"}}",
+      "now": 1796805015,
+      "expected": "invalid",
+      "reason": "no v1 signature"
+    }
+  ]
+}

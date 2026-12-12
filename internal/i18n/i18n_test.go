@@ -44,7 +44,9 @@ func TestUsedKeysExist(t *testing.T) {
 	used := map[string]bool{}
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "messages.go") {
+		// outbox.go names the kinds of changes (loan.overdue, ...), which look like message keys but are not.
+		if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "messages.go") ||
+			strings.HasSuffix(path, "outbox.go") {
 			return err
 		}
 		if !strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".html") {
