@@ -6,6 +6,37 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+### Added
+
+- **Inventory counts.** `GET /api/v1/inventory/items` lists the items that are not retired with the codes that
+  identify them when scanned (the address in the item's QR label and its asset tag), their location, whether they are
+  on loan and whether they are marked missing, filtered by `location` if asked. `POST /api/v1/inventory/counts`
+  records a count: the items found, missing and on loan, and the scanned codes that matched no item. It takes an
+  `Idempotency-Key`, and the count remembers the key, so a count sent again is recorded once also after the stored
+  answer has expired. `GET /api/v1/inventory/counts/{id}` returns a count. The OpenAPI document is version 1.3.0.
+- **Stock Counter.** The Android app counts the items by their QR labels and sends the result: with the person's
+  single sign-on access token from JSP-IT Business Suite (the token of the Stock Counter client with the register in
+  its audience and the person's roles in the register), or with an API token with write access.
+- **Missing items.** An item that a count did not find is marked missing with a missing report linked to the count,
+  unless it is on loan by now, retired or marked missing already. The mark goes away by itself when the item is found
+  in a count, returned or checked out, or when an administrator resolves the report. Missing items have a badge in
+  the list and on the item's page, a filter "Only items marked missing", a section on the overview and, for
+  administrators, a notification (`item_missing`) in the suite's bell.
+- **Inventory count pages** (`/inventory`, linked from the equipment list): the counts with their totals, and each
+  count with the items missing, on loan and found and the unknown codes, in light and dark mode and in Finnish and
+  English. Counts are in the audit log.
+- The demo data has an inventory count from Stock Counter that marked an item missing, and the suite export and
+  import keep the counts and the links of missing reports to them (`inventoryCounts`, `countId`; exports of earlier
+  versions import as before).
+
+### Changed
+
+- The register's summary on the suite dashboard shows the items marked missing in place of the items on loan: the
+  summary has room for four figures, and missing items need someone to act. The items on loan stay on the
+  register's own overview.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

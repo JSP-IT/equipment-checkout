@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.4.0**, which sends the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite) and shows the suite's bell and the administrators' messages in the register's own pages. Version 0.3 added inspection, calibration and warranty dates and problem reports, also from Handover Log. See the [changelog](CHANGELOG.md).
+> **Status: v0.5.0**, which takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -39,6 +39,7 @@ telemetry; email reminders use your own SMTP server.
 - [CSV import and export](#csv-import-and-export)
 - [API and webhooks](#api-and-webhooks)
 - [Interoperability](#interoperability)
+- [Inventory counts with Stock Counter](#inventory-counts-with-stock-counter)
 - [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
 - [Email (SMTP)](#email-smtp)
 - [Configuration](#configuration)
@@ -69,6 +70,9 @@ telemetry; email reminders use your own SMTP server.
 - **Problem reports**: anyone who lends can report an item broken or missing on its page, with a note, and take it
   out of use (maintenance) with the report; an administrator marks the report resolved and puts the item back in
   use. With JSP-IT Business Suite, Handover Log can send the report from a handover, with a link back to it.
+- **Inventory counts**: count the items with Stock Counter by scanning their QR labels, offline, and send the result
+  back. An item that was not found is **marked missing**, with a badge, a filter and a place on the overview, until
+  it is found, returned or checked out. See [Inventory counts with Stock Counter](#inventory-counts-with-stock-counter).
 - **Lending history** for every item and borrower, and an **audit trail** of every change with who made it.
 - **Email reminders**, configurable: days before the due date and days after it, to the borrower and to the user who
   lent the item, combined into one email per person. See [Loans, due dates and reminders](#loans-due-dates-and-reminders).
@@ -118,7 +122,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.4.0`, or `0.4` for the latest 0.4 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.5.0`, or `0.5` for the latest 0.5 release).
 
 ### Demo data
 
@@ -262,7 +266,8 @@ The last active administrator cannot be removed or demoted.
 For inventory, resource booking and other systems. Both are optional, and the register works without them.
 
 - **API** under `/api/v1`: equipment (list, read, add, change, delete), availability counts, categories, borrowers
-  and loans (list, read, check out, return, extend), with stable UUIDs, cursor paging, `externalRef` for the other
+  and loans (list, read, check out, return, extend), inventory counts (the items to count, record a count, read a
+  count), with stable UUIDs, cursor paging, `externalRef` for the other
   system's IDs, optimistic locking with `ETag` and `If-Match`, RFC 9457 problem details with a stable `error` code
   and a `message` in Finnish or English, and an `Idempotency-Key` header for safe retries. An administrator makes
   **API tokens** under *Settings → API tokens*, with *read* or *write* access. With single sign-on on, people's
@@ -305,6 +310,34 @@ standard's [ruleset](api/vacuum-ruleset.yaml); `TestOpenAPIExamplesMatchTheirSch
 keeps it in step with the routes. The events are listed in [docs/api.md](docs/api.md#webhook-events). Finnish
 and English stay complete: `internal/i18n` tests compare the keys of both languages.
 
+## Inventory counts with Stock Counter
+
+[Stock Counter](https://github.com/JSP-IT/stock-counter), an Android app, counts the items by scanning their QR
+labels and sends the result back as an inventory count. It is optional: the register works the same without it, and
+any other client of the API can record counts too.
+
+1. Stock Counter downloads the items to count from `GET /api/v1/inventory/items`, all of them or one `location`.
+   Each item has its codes: the address in its QR label and its asset tag. A label printed under another address of
+   the register matches too, by the `/equipment/<id>` at its end.
+2. The person counts offline by scanning the labels. The items on loan are expected to be away.
+3. Stock Counter sends the result to `POST /api/v1/inventory/counts` with an `Idempotency-Key`: the items found,
+   missing and on loan, and the scanned codes that matched no item. A count sent again, also after a lost answer or
+   days later, is recorded once.
+
+The register keeps the count under *Equipment → Inventory counts* and **marks the missing items missing**: each gets
+a missing report linked to the count, unless it is on loan by now, retired or marked missing already. An item marked
+missing has a badge in the list and on its page, the list has the filter *Only items marked missing*, the overview
+lists the missing items, the register's summary on the suite dashboard counts them and administrators get a
+notification in the suite's bell. The mark goes away by itself when the item is found in a later count, returned or
+checked out, or when an administrator resolves the report on the item's page.
+
+**Signing in.** With JSP-IT Business Suite, Stock Counter signs the person in through the suite (OpenID Connect with
+PKCE in the phone's browser) and sends the person's own access token. The suite's client `stock-counter` puts the
+register's client in the token's audience and the person's roles in the register in the token, so the register
+checks it exactly like its own tokens: recording a count needs the `user` or `admin` role. Without single sign-on,
+an administrator makes an API token with *write* access for Stock Counter under *Settings → API tokens*. See
+[docs/api.md](docs/api.md#endpoints) for the details.
+
 ## Single sign-on and JSP-IT Business Suite
 
 The register can sign people in through an OpenID Connect provider such as Keycloak, Microsoft Entra ID or any
@@ -335,7 +368,7 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
   show, such as a sign-in error or the notice after signing out.
 - **Signing out** also ends the session at the provider.
 - **Suite summary.** `GET /api/suite/summary` answers the suite dashboard with the numbers of overdue loans, loans
-  due today, items out and items available, each linked to its list. It accepts only the provider's access tokens
+  due today, items marked missing and items available, each linked to its list. It accepts only the provider's access tokens
   whose audience includes the register's client, and answers 404 when single sign-on is off.
 - **Suite feed.** `GET /api/suite/feed?date=YYYY-MM-DD&tz=Europe/Helsinki` gives the dashboard's "Today" list: the
   loans due on the day and the items' inspections, calibrations and warranty ends on the day (all-day items; the
@@ -362,7 +395,8 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
 - **Suite export and import.** For moving to another suite installation: `GET /api/suite/export` answers everything
   the organization keeps in the register as one JSON document (`format` `equipment-checkout-suite-export`,
   `formatVersion` 1): the lending settings, categories, equipment, borrowers, loans, problem reports (with the links
-  to their sources, which `urlRewrites` move like other links), the reminder log and the audit trail, with their IDs, and the people they refer to by email address. Example data, sessions, passwords, API
+  to their sources, which `urlRewrites` move like other links, and to the inventory counts that reported items
+  missing), the inventory counts, the reminder log and the audit trail, with their IDs, and the people they refer to by email address. Example data, sessions, passwords, API
   tokens, webhook endpoints and single sign-on subjects are left out. `GET /api/suite/import` tells whether the
   register is empty (no equipment, borrowers or loans of its own), and `POST /api/suite/import` stores a document in
   an empty register, all or nothing, after checking all of it. People are matched by email address or created
@@ -381,7 +415,9 @@ The suite endpoints are tested against the contract with a test provider and key
   notification goes away). `care_due`, for administrators only: an item that is not retired has an inspection,
   calibration or warranty end within 30 days (from 30 days before the date), or its inspection or calibration date
   has passed (from the day after, as a new notification with the same id). Its ids are those of the agenda:
-  `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`. It works like the summary: the same
+  `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`. `item_missing`, for administrators
+  only: an item that is not retired is marked missing (from the time it was reported; id `missing:<report id>`; it
+  goes away when the item turns up). It works like the summary: the same
   tokens, roles and languages, 404 without single sign-on, 400 for an invalid `since`.
 - **The suite's bell and messages in the register.** With single sign-on and `SUITE_URL`, each page shows next to
   the link back to the suite a bell with the person's number of unread notifications, which opens the suite's
