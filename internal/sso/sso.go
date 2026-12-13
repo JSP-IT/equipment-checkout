@@ -58,6 +58,9 @@ func (c Claims) Identity(role store.Role, language string) store.Identity {
 // ErrUnavailable means the provider could not be reached (discovery failed).
 var ErrUnavailable = errors.New("single sign-on provider is not reachable")
 
+// ErrRefreshRefused means the provider answered a refresh with an error: the refresh token is no longer valid.
+var ErrRefreshRefused = errors.New("the provider refused the refresh token")
+
 // Client talks to the provider. Discovery happens on first use and is retried until it works, so the app can
 // start before the provider is ready.
 type Client struct {
@@ -125,30 +128,64 @@ func (c *Client) AuthCodeURL(ctx context.Context, state, nonce, verifier string)
 	return c.oauth(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), nil
 }
 
-// Exchange turns the callback's code into the verified claims of the ID token, and returns the raw ID token for
-// signing out later.
-func (c *Client) Exchange(ctx context.Context, code, verifier, nonce string) (Claims, string, error) {
+// Tokens are what the provider gives at sign-in: the raw ID token for signing out later, and the person's access
+// token, refresh token and the access token's expiry for calls to the suite's dashboard. They are kept on the
+// server only, never in the browser or in logs.
+type Tokens struct {
+	IDToken      string
+	AccessToken  string
+	RefreshToken string
+	Expiry       time.Time // zero when the provider did not tell
+}
+
+// Exchange turns the callback's code into the verified claims of the ID token, and returns the tokens.
+func (c *Client) Exchange(ctx context.Context, code, verifier, nonce string) (Claims, Tokens, error) {
 	p, err := c.discover(ctx)
 	if err != nil {
-		return Claims{}, "", err
+		return Claims{}, Tokens{}, err
 	}
 	tok, err := c.oauth(p).Exchange(c.ctx(ctx), code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return Claims{}, "", fmt.Errorf("code exchange: %w", err)
+		return Claims{}, Tokens{}, fmt.Errorf("code exchange: %w", err)
 	}
 	raw, _ := tok.Extra("id_token").(string)
 	if raw == "" {
-		return Claims{}, "", errors.New("no ID token in the token response")
+		return Claims{}, Tokens{}, errors.New("no ID token in the token response")
 	}
 	idt, err := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID}).Verify(c.ctx(ctx), raw)
 	if err != nil {
-		return Claims{}, "", fmt.Errorf("ID token: %w", err)
+		return Claims{}, Tokens{}, fmt.Errorf("ID token: %w", err)
 	}
 	if idt.Nonce != nonce {
-		return Claims{}, "", errors.New("ID token: nonce does not match")
+		return Claims{}, Tokens{}, errors.New("ID token: nonce does not match")
 	}
 	cl, err := c.claims(idt)
-	return cl, raw, err
+	return cl, Tokens{IDToken: raw, AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry}, err
+}
+
+// Refresh gets a new access token with a refresh token (grant_type=refresh_token). The answer's refresh token
+// replaces the old one; when the provider sends none, the old one stays.
+func (c *Client) Refresh(ctx context.Context, refreshToken string) (Tokens, error) {
+	if refreshToken == "" {
+		return Tokens{}, errors.New("no refresh token")
+	}
+	p, err := c.discover(ctx)
+	if err != nil {
+		return Tokens{}, err
+	}
+	// A token without an access token is never valid, so the token source refreshes it.
+	tok, err := c.oauth(p).TokenSource(c.ctx(ctx), &oauth2.Token{RefreshToken: refreshToken}).Token()
+	if err != nil {
+		var refused *oauth2.RetrieveError
+		if errors.As(err, &refused) {
+			return Tokens{}, fmt.Errorf("%w: %v", ErrRefreshRefused, err)
+		}
+		return Tokens{}, fmt.Errorf("refresh: %w", err)
+	}
+	if tok.AccessToken == "" {
+		return Tokens{}, errors.New("refresh: no access token in the answer")
+	}
+	return Tokens{AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry}, nil
 }
 
 // VerifyAccessToken checks a bearer token for the summary endpoint: signature, issuer, expiry and that the

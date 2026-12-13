@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/reminders"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
+	"github.com/JSP-IT/equipment-checkout/internal/suitebar"
 	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
 
@@ -50,6 +52,8 @@ type Config struct {
 	SSOProviderName string
 	// SuiteURL is the JSP-IT Business Suite dashboard, linked from the header; empty hides the link.
 	SuiteURL string
+	// SuiteInternalURL is the dashboard's address for calls from the server (the suite bar); empty: SuiteURL.
+	SuiteInternalURL string
 	// WebhookGuard checks webhook endpoint addresses when they are saved.
 	WebhookGuard webhooks.Guard
 }
@@ -63,6 +67,7 @@ type Server struct {
 	hooks     *webhooks.Publisher
 	throttle  *auth.Throttle
 	pending   *sso.Pendings
+	bar       *suitebar.Client // nil without single sign-on or SUITE_URL
 	csp       string
 	pages     map[string]*template.Template
 	log       *slog.Logger
@@ -95,7 +100,33 @@ func New(cfg Config, st *store.Store, mailer reminders.Mailer, scheduler *remind
 		return nil, err
 	}
 	s.pages = pages
+	if cfg.SSO != nil && cfg.SuiteURL != "" {
+		s.bar = newSuiteBar(cfg)
+	}
 	return s, nil
+}
+
+// newSuiteBar makes the suite bar's client: the dashboard at SuiteInternalURL (or SuiteURL), 3 seconds per call,
+// answers reused for a minute, and the people's tokens kept in memory for as long as a session can last.
+func newSuiteBar(cfg Config) *suitebar.Client {
+	internal := cfg.SuiteInternalURL
+	if internal == "" {
+		internal = cfg.SuiteURL
+	}
+	provider := cfg.SSO
+	refresh := func(ctx context.Context, refreshToken string) (suitebar.Tokens, error) {
+		t, err := provider.Refresh(ctx, refreshToken)
+		if errors.Is(err, sso.ErrRefreshRefused) {
+			return suitebar.Tokens{}, fmt.Errorf("%w: %v", suitebar.ErrRefused, err)
+		}
+		if err != nil {
+			return suitebar.Tokens{}, err
+		}
+		return suitebar.Tokens{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: t.Expiry}, nil
+	}
+	return &suitebar.Client{PublicURL: strings.TrimRight(cfg.SuiteURL, "/"), InternalURL: strings.TrimRight(internal, "/"),
+		Timeout: 3 * time.Second, CacheFor: time.Minute,
+		Tokens: &suitebar.TokenStore{Refresh: refresh, MaxAge: cfg.SessionMax}}
 }
 
 func (s *Server) today() domain.Date { return domain.DateOf(s.Now(), s.cfg.Location) }
@@ -130,6 +161,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/suite/export", s.suiteExport)
 	mux.HandleFunc("GET /api/suite/import", s.suiteImportStatus)
 	mux.HandleFunc("POST /api/suite/import", s.suiteImportPost)
+	mux.HandleFunc("GET /api/suite/notifications", s.suiteNotifications)
+	mux.HandleFunc("GET /suite-bar", s.suiteBarGet)
+	mux.HandleFunc("POST /suite-bar/messages/{id}/dismiss", s.suiteBarDismiss)
 	mux.Handle("GET /api/suite/equipment", s.suiteAPI(accessRead, s.suiteFindEquipment))
 	mux.Handle("POST /api/suite/equipment/{id}/problems", s.suiteAPI(accessLend, s.suiteReportProblem))
 	s.apiRoutes(mux)
@@ -242,7 +276,12 @@ const sessionKey ctxKey = 1
 func (s *Server) loadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(s.cookieName()); err == nil && c.Value != "" && len(c.Value) < 200 {
-			sess, err := s.store.SessionByToken(r.Context(), c.Value, s.cfg.SessionIdle, s.cfg.SessionMax)
+			lookup := s.store.SessionByToken
+			if r.URL.Path == "/suite-bar" {
+				// The page refreshes the bar by itself; that is no activity of the person.
+				lookup = s.store.PeekSession
+			}
+			sess, err := lookup(r.Context(), c.Value, s.cfg.SessionIdle, s.cfg.SessionMax)
 			if err == nil {
 				r = r.WithContext(context.WithValue(r.Context(), sessionKey, sess))
 			} else if !errors.Is(err, store.ErrNotFound) {

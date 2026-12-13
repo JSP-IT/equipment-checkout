@@ -218,6 +218,16 @@ func (s *Store) CreateSessionWithIDToken(ctx context.Context, userID int64, idTo
 // SessionByToken returns the session of a cookie token if it is still valid: the user is active, the session
 // has been used within idle and is younger than maxAge. Expired sessions are deleted.
 func (s *Store) SessionByToken(ctx context.Context, token string, idle, maxAge time.Duration) (Session, error) {
+	return s.session(ctx, token, idle, maxAge, true)
+}
+
+// PeekSession is SessionByToken without recording activity, for requests a page makes by itself (the suite bar's
+// refresh), so that an open page does not keep an idle session alive.
+func (s *Store) PeekSession(ctx context.Context, token string, idle, maxAge time.Duration) (Session, error) {
+	return s.session(ctx, token, idle, maxAge, false)
+}
+
+func (s *Store) session(ctx context.Context, token string, idle, maxAge time.Duration, touch bool) (Session, error) {
 	hash := HashToken(token)
 	var sess Session
 	var created, seen sql.NullString
@@ -243,7 +253,7 @@ func (s *Store) SessionByToken(ctx context.Context, token string, idle, maxAge t
 		return Session{}, ErrNotFound
 	}
 	// Record activity at most once a minute.
-	if now.Sub(sess.LastSeen) > time.Minute {
+	if touch && now.Sub(sess.LastSeen) > time.Minute {
 		s.db.ExecContext(ctx, "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", s.nowText(), hash)
 	}
 	return sess, nil

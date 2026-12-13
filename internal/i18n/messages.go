@@ -561,6 +561,23 @@ var en = map[string]string{
 	"feed.calibration":        "Calibration due: %s",
 	"feed.warranty":           "Warranty ends: %s",
 
+	"notify.kind.loan_due_soon":  "Your loans due soon",
+	"notify.kind.loan_overdue":   "Your overdue loans",
+	"notify.due_soon":            "Due soon: %s",
+	"notify.overdue":             "Overdue: %s",
+	"notify.inspection_overdue":  "Inspection overdue: %s",
+	"notify.calibration_overdue": "Calibration overdue: %s",
+	"notify.invalid_since":       "since must be an RFC 3339 time, such as 2026-11-12T08:00:00Z.",
+
+	"bar.notifications": "Notifications",
+	"bar.unread.one":    "%d unread",
+	"bar.unread.other":  "%d unread",
+	"bar.messages":      "Messages from the administrators",
+	"bar.info":          "Notice",
+	"bar.warning":       "Warning",
+	"bar.read_more":     "Read more",
+	"bar.dismiss":       "Dismiss",
+
 	// Care dates of items.
 	"equipment.care":        "Inspection, calibration and warranty",
 	"equipment.care_help":   "Optional. The dates show on the overview, on the item and in the suite calendar from 30 days before.",
@@ -1172,6 +1189,23 @@ var fi = map[string]string{
 	"feed.inspection":         "Tarkastus erääntyy: %s",
 	"feed.calibration":        "Kalibrointi erääntyy: %s",
 	"feed.warranty":           "Takuu päättyy: %s",
+
+	"notify.kind.loan_due_soon":  "Pian erääntyvät lainasi",
+	"notify.kind.loan_overdue":   "Myöhässä olevat lainasi",
+	"notify.due_soon":            "Erääntyy pian: %s",
+	"notify.overdue":             "Myöhässä: %s",
+	"notify.inspection_overdue":  "Tarkastus myöhässä: %s",
+	"notify.calibration_overdue": "Kalibrointi myöhässä: %s",
+	"notify.invalid_since":       "since-arvon on oltava RFC 3339 -aika, esimerkiksi 2026-11-12T08:00:00Z.",
+
+	"bar.notifications": "Ilmoitukset",
+	"bar.unread.one":    "%d lukematon",
+	"bar.unread.other":  "%d lukematonta",
+	"bar.messages":      "Ylläpitäjien tiedotteet",
+	"bar.info":          "Tiedote",
+	"bar.warning":       "Varoitus",
+	"bar.read_more":     "Lue lisää",
+	"bar.dismiss":       "Sulje",
 
 	// Care dates of items.
 	"equipment.care":        "Tarkastus, kalibrointi ja takuu",

@@ -39,7 +39,7 @@ func TestTranslationsTakeTheSameArguments(t *testing.T) {
 func TestUsedKeysExist(t *testing.T) {
 	inTemplate := regexp.MustCompile(`\.T "([a-z_.]+)"`)
 	inTemplateN := regexp.MustCompile(`\.N "([a-z_.]+)"`)
-	inCode := regexp.MustCompile(`"((?:nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|login|common|export|step|due|mail|summary|feed|sso|col|file|audit|demo|problem|care)\.[a-z_.]+)"`)
+	inCode := regexp.MustCompile(`"((?:nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|login|common|export|step|due|mail|summary|feed|sso|col|file|audit|demo|problem|care|notify|bar)\.[a-z_.]+)"`)
 	notice := regexp.MustCompile(`notice=([a-z_]+)`)
 	used := map[string]bool{}
 	root := filepath.Join("..", "..")
@@ -79,7 +79,8 @@ func TestUsedKeysExist(t *testing.T) {
 	for _, k := range []string{"role.admin", "role.user", "lang.en", "lang.fi", "delivery.pending", "delivery.sent", "delivery.failed",
 		"webhook_status.pending", "webhook_status.succeeded", "webhook_status.failed", "tokens.access.read", "tokens.access.write",
 		"import.kind.equipment", "import.kind.borrowers", "loan_days.one", "loan_days.other",
-		"notice.signed_out", "notice.password_changed", "notice.user_created", "notice.password_set"} {
+		"notice.signed_out", "notice.password_changed", "notice.user_created", "notice.password_set",
+		"feed.inspection", "feed.calibration", "feed.warranty", "notify.inspection_overdue", "notify.calibration_overdue"} {
 		used[k] = true
 	}
 	for _, s := range domain.LoanStates {

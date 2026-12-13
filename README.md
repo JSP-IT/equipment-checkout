@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.3.0**, which adds inspection, calibration and warranty dates and problem reports, also from Handover Log in [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite). See the [changelog](CHANGELOG.md).
+> **Status: v0.4.0**, which sends the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite) and shows the suite's bell and the administrators' messages in the register's own pages. Version 0.3 added inspection, calibration and warranty dates and problem reports, also from Handover Log. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -118,7 +118,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.3.0`, or `0.3` for the latest 0.3 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.4.0`, or `0.4` for the latest 0.4 release).
 
 ### Demo data
 
@@ -371,6 +371,30 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
 
 The suite endpoints are tested against the contract with a test provider and keys, without network access.
 
+### Notifications and messages in the suite
+
+- **Notifications for the suite's bell.** `GET /api/suite/notifications?since=<RFC 3339 time>` (by default 30 days
+  back) gives the suite dashboard what the person should know, newest first, at most 100. A loan is the person's
+  when they recorded its checkout or when its borrower has the person's email address. `loan_due_soon`: such a loan
+  is due within two days (from the start of the day it became due soon; id `due_soon:<loan id>`). `loan_overdue`:
+  such a loan is late (from the start of the day after the due date; id `overdue:<loan id>`, and the due soon
+  notification goes away). `care_due`, for administrators only: an item that is not retired has an inspection,
+  calibration or warranty end within 30 days (from 30 days before the date), or its inspection or calibration date
+  has passed (from the day after, as a new notification with the same id). Its ids are those of the agenda:
+  `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`. It works like the summary: the same
+  tokens, roles and languages, 404 without single sign-on, 400 for an invalid `since`.
+- **The suite's bell and messages in the register.** With single sign-on and `SUITE_URL`, each page shows next to
+  the link back to the suite a bell with the person's number of unread notifications, which opens the suite's
+  notification panel, and the suite administrators' messages as notices under the top bar, each with a "Dismiss"
+  button. The page's script asks the register (`GET /suite-bar`, refreshed every five minutes while the page is
+  visible), and the register asks the dashboard with the person's own access token, at most once a minute per
+  session and with a 3-second limit. The tokens from single sign-on are kept in the register's memory only, never in
+  the browser or in logs, refreshed when they expire within 30 seconds and forgotten at sign-out; after a restart,
+  or after a password sign-in, the bell appears again at the next single sign-on. When the dashboard is down, slow
+  or refuses, the page shows only the link back to the suite. Set `SUITE_INTERNAL_URL` when the register reaches
+  the dashboard at another address than the browser, for example `http://portal:8080` inside the suite's Compose
+  network.
+
 ## Email (SMTP)
 
 Reminders are off until `SMTP_HOST` is set. Use an account or relay of your own mail service.
@@ -419,7 +443,8 @@ All settings are environment variables. A secret can also be read from a file wi
 | `OIDC_CLIENT_SECRET` | – | The client secret (or `OIDC_CLIENT_SECRET_FILE`). |
 | `OIDC_PROVIDER_NAME` | – | Name on the sign-in button, for example `JSP-IT Business Suite`. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in and user and password management when single sign-on is on. |
-| `SUITE_URL` | – | Address of the JSP-IT Business Suite dashboard, linked from the header. |
+| `SUITE_URL` | – | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on also the suite's bell and messages. |
+| `SUITE_INTERNAL_URL` | `SUITE_URL` | The dashboard's address for the register's own calls (the bell and messages), for example `http://portal:8080` in the suite's Compose network. |
 
 The organization name, the default loan period and the reminder settings are set in the app under *Settings*.
 
@@ -456,7 +481,8 @@ full backup: use the `backup` command for that.
 
 - Single sign-on uses the authorization code flow with PKCE, `state` and `nonce`; ID tokens are checked for their
   signature, issuer, audience, expiry and nonce. The suite endpoints accept only signed access tokens for the
-  register's client.
+  register's client. The person's tokens for the suite's bell stay in the server's memory and are never sent to the
+  browser or logged.
 - Passwords are hashed with Argon2id. Five failed sign-ins from one address or for one account block sign-in for 15
   minutes; unknown addresses take as long to check as known ones.
 - Sessions are random tokens stored only as hashes, in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` and
@@ -481,7 +507,8 @@ The register stores the users' names and email addresses, the borrowers' names a
 add (reference, group, email address, notes), and the loans, all in your own database. Logs contain no names, email
 addresses or record contents. The API and the webhook events never show borrowers' email addresses or notes, and
 events name the borrower only by ID. Nothing is sent anywhere except the reminder emails, the webhook events to the
-endpoints an administrator sets up, and, in JSP-IT Business Suite, the export that an administrator starts.
+endpoints an administrator sets up, and, in JSP-IT Business Suite, the export that an administrator starts and the
+person's own access token, with which the register asks the suite's dashboard for the person's bell and messages.
 
 Collect only what you need: an email address only when the borrower wants reminders. A borrower without loans can
 be deleted; a borrower with a lending history can be **anonymised**: the name, reference, group, email address and
@@ -498,7 +525,7 @@ notes are removed and the loans stay, without them.
 - `internal/domain` has the loan states, due dates, reminder steps and availability; `internal/auth` the
   permissions; `internal/store` the database; `internal/reminders` the scheduler and SMTP; `internal/webhooks` the
   events and their delivery; `internal/web` the pages, the API and the suite endpoints; `internal/csvio` the CSV
-  files.
+  files; `internal/suitebar` the suite's bell and messages.
 
 ## Development
 
