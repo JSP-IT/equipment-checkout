@@ -411,16 +411,35 @@ table.compact {
 tr.inactive td {
   color: var(--pico-muted-color);
 }
+/* A long state badge such as "Erääntyy tänään" may wrap inside a table cell, so the table fits its column. */
+table.records td .badge {
+  white-space: normal;
+}
 
 .grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 2rem;
 }
 .grid-main {
   display: grid;
-  grid-template-columns: 3fr 2fr;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 2rem;
+}
+/* A grid column never grows past the page: a table wider than its column scrolls in its own overflow-auto box. */
+.grid-2 > *,
+.grid-main > * {
+  min-width: 0;
+}
+/* The overview's overdue and due-soon tables side by side: tighter cells, and one below the other when narrow. */
+.due-lists table.records th,
+.due-lists table.records td {
+  padding-inline: 0.5rem;
+}
+@media (max-width: 1199px) {
+  .grid-2.due-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 dl.details {
   display: grid;

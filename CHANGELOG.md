@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
+### Fixed
+
+- The overview's "Due today and soon" table no longer runs past the right edge of the page in Finnish on a screen
+  about 1280 pixels wide. The overdue and due-soon tables have tighter cells and go one below the other on screens
+  narrower than 1200 pixels, a long state badge such as "Erääntyy tänään" wraps inside its cell, and a table wider
+  than its column on any page scrolls in its own box instead of widening the page.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
@@ -202,7 +211,9 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...v0.2.0
