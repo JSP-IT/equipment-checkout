@@ -19,7 +19,7 @@ no other system. Finnish (*Lainausrekisteri*) and English.
 One small binary or Docker image with an embedded SQLite database. No external services, fonts, scripts or
 telemetry; email reminders use your own SMTP server.
 
-![Overview: available, out, overdue and due today, the loans that need attention and the latest checkouts and returns](docs/screenshots/dashboard.png)
+![Overview: available, out, overdue and due today, the loans that need attention, the items marked missing and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
 > **Status: v0.5.0**, which takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
 
@@ -90,16 +90,22 @@ telemetry; email reminders use your own SMTP server.
 
 | | |
 | --- | --- |
-| ![Equipment list with filters](docs/screenshots/equipment.png) | ![An item with its checkout form, lending history and QR code](docs/screenshots/equipment-item.png) |
-| Equipment with search, filters, labels and CSV download. | An item: details, checkout, lending history, audit trail and QR code. |
+| ![Equipment list with filters, including items marked missing, and a Missing badge on the laser level](docs/screenshots/equipment.png) | ![An item with its checkout form, lending history and QR code](docs/screenshots/equipment-item.png) |
+| Equipment with search, filters, labels and CSV download; an item marked missing has a badge. | An item: details, checkout, lending history, audit trail and QR code. |
 | ![Loans that are out](docs/screenshots/loans.png) | ![An overdue loan with the return and extend forms](docs/screenshots/loan.png) |
 | Loans that are out, with their states. | An overdue loan: return or extend it. |
-| ![Finnish overview](docs/screenshots/dashboard-fi.png) | ![Dark mode](docs/screenshots/dashboard-dark.png) |
+| ![Finnish overview](docs/screenshots/dashboard-fi.png) | ![The overview in dark mode, with the items marked missing](docs/screenshots/dashboard-dark.png) |
 | The overview in Finnish (*Lainausrekisteri*). | Dark mode. |
 | ![Overdue loans in Finnish](docs/screenshots/loans-fi.png) | ![An item on loan in dark mode](docs/screenshots/equipment-item-dark.png) |
 | Overdue loans in Finnish. | An item on loan, in dark mode. |
 | ![QR-code labels](docs/screenshots/labels.png) | ![Settings](docs/screenshots/settings.png) |
 | QR-code labels to print. | Lending and reminder settings. |
+| ![Inventory counts: one Stock Counter count of the storage room with the numbers found, missing, on loan and unknown codes](docs/screenshots/inventory.png) | ![Inventory counts in dark mode](docs/screenshots/inventory-dark.png) |
+| Inventory counts sent by Stock Counter. | Inventory counts, in dark mode. |
+| ![An inventory count: two items found, one missing, two on loan and one unknown code, with the missing laser level marked missing](docs/screenshots/inventory-count.png) | ![An inventory count in dark mode](docs/screenshots/inventory-count-dark.png) |
+| A count: the items missing, on loan and found, and the codes that matched no item. | A count, in dark mode. |
+| ![An item marked missing: the Missing badge and the open missing report with a link to the inventory count that did not find it](docs/screenshots/equipment-missing.png) | ![An item marked missing in dark mode](docs/screenshots/equipment-missing-dark.png) |
+| An item marked missing by a count, until it is found, returned or checked out. | An item marked missing, in dark mode. |
 | ![Phone](docs/screenshots/mobile.png) | |
 | On a phone. | |
 
