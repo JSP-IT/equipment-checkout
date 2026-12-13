@@ -20,6 +20,7 @@
 <nav class="container">
 <ul>
 {{with .Auth.SuiteURL}}<li><a href="{{.}}/" class="suite-link">{{$.L.T "sso.suite_link"}}</a></li>{{end}}
+{{if and .SignedIn .Auth.SuiteBar}}<li class="suite-bell-item" id="suite-bell-item" hidden><a href="{{.Auth.SuiteURL}}/notifications" class="suite-bell" id="suite-bell"><svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="visually-hidden">{{.L.T "bar.notifications"}}</span><span class="suite-badge" hidden><span class="suite-badge-count" aria-hidden="true"></span><span class="visually-hidden suite-badge-text"></span></span></a><span class="visually-hidden" id="suite-bell-live" aria-live="polite"></span></li>{{end}}
 <li><a href="/" class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"><span><strong>{{.L.T "app.name"}}</strong>{{with .OrgName}}<small>{{.}}</small>{{end}}</span></a></li>
 </ul>
 {{if .SignedIn}}
@@ -38,6 +39,7 @@
 {{end}}
 </nav>
 </header>
+{{if and .SignedIn .Auth.SuiteBar}}<section class="container suite-banners" id="suite-banners" aria-label="{{.L.T "bar.messages"}}" hidden data-info="{{.L.T "bar.info"}}" data-warning="{{.L.T "bar.warning"}}" data-read-more="{{.L.T "bar.read_more"}}" data-dismiss="{{.L.T "bar.dismiss"}}"></section>{{end}}
 {{end}}
 <main class="container" id="main">
 {{with .Notice}}<p class="flash flash-ok" role="status">{{.}}</p>{{end}}

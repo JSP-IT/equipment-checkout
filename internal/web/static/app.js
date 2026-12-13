@@ -69,4 +69,154 @@
       select.value = first.value;
     }
   });
+
+  // The suite bar of JSP-IT Business Suite: the bell with the number of unread notifications and the
+  // administrators' messages. The register's server asks the dashboard; on any error nothing is shown.
+  var suiteBar = {
+    item: null,
+    banners: null,
+    shown: -1,
+    dismissed: {},
+    key: ""
+  };
+
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+  }
+
+  function webAddress(link) {
+    return typeof link === "string" && /^https?:\/\//i.test(link);
+  }
+
+  function hideSuiteBar() {
+    suiteBar.item.hidden = true;
+    suiteBar.banners.hidden = true;
+    suiteBar.banners.textContent = "";
+    suiteBar.key = "";
+  }
+
+  function showBell(bar) {
+    var link = document.getElementById("suite-bell");
+    var badge = link.querySelector(".suite-badge");
+    var unread = typeof bar.unread === "number" && bar.unread > 0 ? Math.floor(bar.unread) : 0;
+    if (webAddress(bar.panelUrl)) {
+      link.href = bar.panelUrl;
+    }
+    if (unread > 0) {
+      badge.querySelector(".suite-badge-count").textContent = unread > 99 ? "99+" : String(unread);
+      badge.querySelector(".suite-badge-text").textContent = String(bar.unreadText || unread);
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+    // Tell a screen reader only when the number grows while the page is open.
+    if (suiteBar.shown >= 0 && unread > suiteBar.shown) {
+      document.getElementById("suite-bell-live").textContent = String(bar.unreadText || unread);
+    }
+    suiteBar.shown = unread;
+    suiteBar.item.hidden = false;
+  }
+
+  function dismissMessage(id, banner) {
+    suiteBar.dismissed[id] = true;
+    banner.remove();
+    if (!suiteBar.banners.querySelector(".suite-banner")) {
+      suiteBar.banners.hidden = true;
+    }
+    var main = document.getElementById("main");
+    if (main) {
+      main.setAttribute("tabindex", "-1");
+      main.focus();
+    }
+    fetch("/suite-bar/messages/" + encodeURIComponent(id) + "/dismiss", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrfToken() }
+    }).catch(function () {});
+  }
+
+  function showBanners(messages) {
+    var box = suiteBar.banners;
+    var list = (Array.isArray(messages) ? messages : []).filter(function (m) {
+      return m && typeof m.id === "number" && typeof m.text === "string" && !suiteBar.dismissed[m.id];
+    });
+    // Draw again only when the messages change, so that focus stays where it is.
+    var key = JSON.stringify(list);
+    if (key === suiteBar.key) {
+      return;
+    }
+    suiteBar.key = key;
+    box.textContent = "";
+    list.forEach(function (m) {
+      var warning = m.severity === "warning";
+      var banner = document.createElement("div");
+      banner.className = "suite-banner flash " + (warning ? "flash-warning" : "flash-info");
+      var text = document.createElement("p");
+      var label = document.createElement("strong");
+      label.textContent = box.getAttribute(warning ? "data-warning" : "data-info") + ": ";
+      text.appendChild(label);
+      text.appendChild(document.createTextNode(m.text));
+      if (webAddress(m.link)) {
+        text.appendChild(document.createTextNode(" "));
+        var more = document.createElement("a");
+        more.href = m.link;
+        more.textContent = box.getAttribute("data-read-more");
+        text.appendChild(more);
+      }
+      banner.appendChild(text);
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "outline secondary";
+      button.textContent = box.getAttribute("data-dismiss");
+      button.addEventListener("click", function () {
+        dismissMessage(m.id, banner);
+      });
+      banner.appendChild(button);
+      box.appendChild(banner);
+    });
+    box.hidden = list.length === 0;
+  }
+
+  function loadSuiteBar() {
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 3000) : null;
+    fetch("/suite-bar", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+      signal: controller ? controller.signal : undefined
+    }).then(function (response) {
+      if (response.status !== 200) {
+        throw new Error("no suite bar");
+      }
+      return response.json();
+    }).then(function (bar) {
+      if (!bar || typeof bar !== "object") {
+        throw new Error("no suite bar");
+      }
+      showBell(bar);
+      showBanners(bar.messages);
+    }).catch(function () {
+      hideSuiteBar();
+    }).then(function () {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    suiteBar.item = document.getElementById("suite-bell-item");
+    suiteBar.banners = document.getElementById("suite-banners");
+    if (!suiteBar.item || !suiteBar.banners || !window.fetch) {
+      return;
+    }
+    loadSuiteBar();
+    // Every five minutes while the page is open and visible.
+    setInterval(function () {
+      if (!document.hidden) {
+        loadSuiteBar();
+      }
+    }, 5 * 60 * 1000);
+  });
 })();

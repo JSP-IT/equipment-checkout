@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
+	"github.com/JSP-IT/equipment-checkout/internal/suitebar"
 )
 
 // authInfo tells the templates how people sign in.
@@ -15,11 +16,12 @@ type authInfo struct {
 	LocalLogin   bool   // password sign-in is available
 	ProviderName string // name on the single sign-on button, or ""
 	SuiteURL     string // link back to JSP-IT Business Suite, or ""
+	SuiteBar     bool   // the suite bar (bell and messages) may load: single sign-on and SuiteURL are set
 }
 
 func (s *Server) authInfo() authInfo {
 	return authInfo{SSO: s.cfg.SSO != nil, LocalLogin: s.localLogin(), ProviderName: s.cfg.SSOProviderName,
-		SuiteURL: s.cfg.SuiteURL}
+		SuiteURL: s.cfg.SuiteURL, SuiteBar: s.bar != nil}
 }
 
 // localLogin tells whether password sign-in is on. It is always on without single sign-on.
@@ -96,7 +98,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoError(w, r, http.StatusBadRequest, "sso.failed")
 		return
 	}
-	claims, idToken, err := s.cfg.SSO.Exchange(r.Context(), q.Get("code"), p.Verifier, p.Nonce)
+	claims, tokens, err := s.cfg.SSO.Exchange(r.Context(), q.Get("code"), p.Verifier, p.Nonce)
 	if err != nil {
 		if errors.Is(err, sso.ErrUnavailable) {
 			s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
@@ -111,10 +113,15 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoError(w, r, status, key)
 		return
 	}
-	token, err := s.store.CreateSessionWithIDToken(r.Context(), user.ID, idToken)
+	token, err := s.store.CreateSessionWithIDToken(r.Context(), user.ID, tokens.IDToken)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	// The suite bar calls the dashboard with the person's own access token, kept in the server's memory.
+	if s.bar != nil && tokens.AccessToken != "" {
+		s.bar.Tokens.Put(store.HashToken(token), suitebar.Tokens{Access: tokens.AccessToken, Refresh: tokens.RefreshToken,
+			Expiry: tokens.Expiry})
 	}
 	s.store.RecordLogin(r.Context(), user.ID)
 	s.setSessionCookie(w, token, int(s.cfg.SessionMax.Seconds()))

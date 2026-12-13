@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,52 @@ type Provider struct {
 
 	mu    sync.Mutex
 	codes map[string]string // code -> ID token
+
+	// The access tokens the token endpoint gives: "access-1", "access-2" and so on, valid for the seconds set with
+	// SetExpiresIn, each with the refresh token "refresh-<n>". A refresh needs the latest refresh token.
+	issued       int
+	expiresIn    int
+	refreshFails bool
+	refreshes    int
+}
+
+// SetExpiresIn sets the lifetime of the access tokens given from now on (default 300 seconds).
+func (p *Provider) SetExpiresIn(seconds int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.expiresIn = seconds
+}
+
+// SetRefreshFails makes refreshes answer invalid_grant.
+func (p *Provider) SetRefreshFails(fail bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refreshFails = fail
+}
+
+// Refreshes returns how many refreshes the provider has answered with new tokens.
+func (p *Provider) Refreshes() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.refreshes
+}
+
+// LastAccessToken returns the access token given last, or "".
+func (p *Provider) LastAccessToken() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.issued == 0 {
+		return ""
+	}
+	return "access-" + strconv.Itoa(p.issued)
+}
+
+// issue gives the next tokens. The caller holds p.mu.
+func (p *Provider) issue() map[string]any {
+	p.issued++
+	n := strconv.Itoa(p.issued)
+	return map[string]any{"access_token": "access-" + n, "refresh_token": "refresh-" + n, "token_type": "Bearer",
+		"expires_in": p.expiresIn}
 }
 
 // New starts a provider that stops with the test.
@@ -36,7 +83,7 @@ func New(t testing.TB) *Provider {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Provider{key: key, other: other, codes: map[string]string{}}
+	p := &Provider{key: key, other: other, codes: map[string]string{}, expiresIn: 300}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{
@@ -53,15 +100,30 @@ func New(t testing.TB) *Provider {
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		idToken, ok := p.codes[r.PostFormValue("code")]
-		delete(p.codes, r.PostFormValue("code"))
-		p.mu.Unlock()
-		if !ok || r.PostFormValue("code_verifier") == "" {
+		defer p.mu.Unlock()
+		refused := func() {
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]string{"error": "invalid_grant"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+		}
+		if r.PostFormValue("grant_type") == "refresh_token" {
+			if p.refreshFails || p.issued == 0 || r.PostFormValue("refresh_token") != "refresh-"+strconv.Itoa(p.issued) {
+				refused()
+				return
+			}
+			p.refreshes++
+			writeJSON(w, p.issue())
 			return
 		}
-		writeJSON(w, map[string]any{"access_token": "opaque", "token_type": "Bearer", "expires_in": 300, "id_token": idToken})
+		idToken, ok := p.codes[r.PostFormValue("code")]
+		delete(p.codes, r.PostFormValue("code"))
+		if !ok || r.PostFormValue("code_verifier") == "" {
+			refused()
+			return
+		}
+		answer := p.issue()
+		answer["id_token"] = idToken
+		writeJSON(w, answer)
 	})
 	p.Server = httptest.NewServer(mux)
 	t.Cleanup(p.Close)

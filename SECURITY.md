@@ -13,8 +13,10 @@ We aim to acknowledge reports within 5 business days and will agree on a fix and
 
 | Version | Supported |
 | --- | --- |
-| 0.2.x | Yes |
-| 0.1.x | No: upgrade to 0.2 |
+| 0.4.x | Yes |
+| 0.3.x | No: upgrade to 0.4 |
+| 0.2.x | No: upgrade to 0.4 |
+| 0.1.x | No: upgrade to 0.4 |
 
 ## Scope
 
@@ -37,8 +39,12 @@ header injection in emails, formula injection in CSV exports, and denial of serv
   signature, issuer, audience, expiry and nonce are checked. People are linked by the provider's subject, or by an
   email address only when the provider marks it verified and the user is not linked to another subject yet (never
   to a made-up demo user). The role comes only from the register's own client roles (`user`, `admin`). The suite
-  endpoints (summary, feed, agenda, demo data, export and import) accept only access tokens from the configured issuer
-  whose audience includes the register's client. Only the `admin` role may add or remove demo data, export
+  endpoints (summary, feed, agenda, notifications, demo data, export and import) accept only access tokens from the
+  configured issuer whose audience includes the register's client. For the suite's bell, the person's access and
+  refresh tokens are kept in the server's memory only (never in the browser, the database or logs), sent only to the
+  configured dashboard address without following redirects, and forgotten at sign-out; the dashboard's answer is
+  checked and its texts are shown as text, its links only when `http` or `https`. The bell's own requests do not
+  count as activity of the session. Only the `admin` role may add or remove demo data, export
   everything or import. The export never contains passwords, sessions, API tokens, webhook secrets or single sign-on
   subjects, and an import creates people without a password, with the `user` role, linked at their first single
   sign-on by verified email address.

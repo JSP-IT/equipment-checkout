@@ -308,6 +308,42 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+func TestPeekSessionRecordsNoActivity(t *testing.T) {
+	st := open(t, ":memory:")
+	ctx := context.Background()
+	user, err := st.CreateUser(ctx, User{Email: "staff@example.com", Name: "Staff", Role: RoleUser, Language: "en", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := testNow
+	st.Now = func() time.Time { return now }
+	token, err := st.CreateSession(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := now
+	// The suite bar's refreshes every few minutes do not keep the session alive.
+	for range 3 {
+		now = now.Add(20 * time.Minute)
+		if _, err := st.PeekSession(ctx, token, time.Hour, 24*time.Hour); err != nil {
+			t.Fatalf("peek: %v", err)
+		}
+	}
+	now = now.Add(20 * time.Minute)
+	if _, err := st.PeekSession(ctx, token, time.Hour, 24*time.Hour); !errors.Is(err, ErrNotFound) {
+		t.Fatal("peeking kept an idle session alive")
+	}
+	// A page view does.
+	now = start
+	token, _ = st.CreateSession(ctx, user)
+	for range 4 {
+		now = now.Add(20 * time.Minute)
+		if _, err := st.SessionByToken(ctx, token, time.Hour, 24*time.Hour); err != nil {
+			t.Fatalf("page view: %v", err)
+		}
+	}
+}
+
 func TestBackup(t *testing.T) {
 	dir := t.TempDir()
 	st := open(t, filepath.Join(dir, "a.db"))

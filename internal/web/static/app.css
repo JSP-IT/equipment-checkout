@@ -11,6 +11,7 @@
   --eqc-info-bg: #e2eef8;
   --eqc-neutral: #444f5c;
   --eqc-neutral-bg: #eceff3;
+  --eqc-badge-text: #ffffff;
   --pico-font-size: 100%;
 }
 
@@ -27,6 +28,7 @@
     --eqc-info-bg: #16324a;
     --eqc-neutral: #c7cfd8;
     --eqc-neutral-bg: #2b323b;
+    --eqc-badge-text: #1b0006;
   }
 }
 
@@ -78,6 +80,63 @@ header.site a[aria-current="page"] {
 .suite-link {
   font-size: 0.9rem;
   white-space: nowrap;
+}
+
+/* Suite bar: the bell next to the link back to the suite, and the administrators' messages under the top bar. */
+.suite-bell-item[hidden],
+.suite-banners[hidden],
+.suite-badge[hidden] {
+  display: none;
+}
+.suite-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--pico-color);
+  text-decoration: none;
+}
+.suite-bell:hover,
+.suite-bell:focus-visible {
+  color: var(--pico-primary);
+}
+.suite-bell svg {
+  flex: none;
+}
+.suite-badge {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 1rem;
+  background: var(--eqc-danger);
+  color: var(--eqc-badge-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4rem;
+  text-align: center;
+}
+.suite-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: -0.75rem;
+  margin-bottom: 1.5rem;
+}
+.suite-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.suite-banner p {
+  margin: 0;
+  flex: 1 1 20rem;
+  overflow-wrap: anywhere;
+}
+.suite-banner button {
+  width: auto;
+  margin: 0;
+  padding: 0.3rem 0.9rem;
 }
 
 form.inline {

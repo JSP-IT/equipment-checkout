@@ -6,6 +6,29 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- `GET /api/suite/notifications`: the person's notifications for the bell of JSP-IT Business Suite, newest first:
+  the person's loans due within two days (`loan_due_soon`) and late (`loan_overdue`), a loan being the person's when
+  they recorded its checkout or when its borrower has their email address, and, for administrators, inspections,
+  calibrations and warranty ends within 30 days and passed inspections and calibrations (`care_due`, with the
+  agenda's ids `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`). In Finnish and English,
+  `since` (by default 30 days back) and at most 100 items.
+- The suite's bell and the administrators' messages in the register's pages: with single sign-on and `SUITE_URL`,
+  a bell with the number of unread notifications next to the link back to the suite, opening the suite's
+  notification panel, and the messages as notices under the top bar with "Read more" and "Dismiss". They load
+  after the page, refresh every five minutes while the page is visible, and stay away when the dashboard is down,
+  slow or refuses. Keyboard and screen reader friendly, in light and dark mode.
+- `SUITE_INTERNAL_URL`: the dashboard's address for the register's own calls, by default `SUITE_URL`.
+
+### Changed
+
+- Single sign-on keeps the person's access and refresh tokens in the server's memory (never in the browser or in
+  logs) when `SUITE_URL` is set, refreshes them when they expire within 30 seconds and forgets them at sign-out.
+  The bell's own refreshes do not count as activity, so an open page does not keep an idle session alive.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
@@ -148,7 +171,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.1.0...v0.1.1

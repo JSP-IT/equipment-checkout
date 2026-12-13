@@ -33,12 +33,14 @@ func TestLoadConfig(t *testing.T) {
 	c, err := loadConfig(env(map[string]string{"BASE_URL": "https://lending.example.com/", "DEFAULT_LANGUAGE": "fi",
 		"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "465", "SMTP_SECURITY": "TLS", "SMTP_USERNAME": "u",
 		"SMTP_PASSWORD_FILE": secret, "SMTP_FROM": "Lending <lending@example.com>", "REMINDER_INTERVAL_MINUTES": "15",
-		"OIDC_ISSUER": "https://id.example.com/realms/suite", "OIDC_CLIENT_SECRET": "x"}))
+		"OIDC_ISSUER": "https://id.example.com/realms/suite", "OIDC_CLIENT_SECRET": "x",
+		"SUITE_URL": "https://apps.example.com/", "SUITE_INTERNAL_URL": "http://portal:8080/"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.BaseURL != "https://lending.example.com" || !c.CookieSecure || c.SMTP.Password != "s3cret" || c.SMTP.Security != "tls" ||
-		c.ReminderEvery != 15*time.Minute || c.SSO.RedirectURL != "https://lending.example.com/auth/oidc/callback" {
+		c.ReminderEvery != 15*time.Minute || c.SSO.RedirectURL != "https://lending.example.com/auth/oidc/callback" ||
+		c.SuiteURL != "https://apps.example.com" || c.SuiteInternalURL != "http://portal:8080" {
 		t.Errorf("config: %+v", c)
 	}
 }
@@ -46,12 +48,13 @@ func TestLoadConfig(t *testing.T) {
 func TestLoadConfigErrors(t *testing.T) {
 	_, err := loadConfig(env(map[string]string{"PORT": "99999", "DEFAULT_LANGUAGE": "sv", "COOKIE_SECURE": "maybe",
 		"BASE_URL": "lending.example.com", "SMTP_HOST": "smtp.example.com", "SMTP_FROM": "x", "LOG_LEVEL": "loud",
-		"REMINDER_INTERVAL_MINUTES": "1", "WEBHOOK_INTERVAL_SECONDS": "0", "AUTH_LOCAL_LOGIN": "false"}))
+		"REMINDER_INTERVAL_MINUTES": "1", "WEBHOOK_INTERVAL_SECONDS": "0", "AUTH_LOCAL_LOGIN": "false",
+		"SUITE_INTERNAL_URL": "portal:8080"}))
 	if err == nil {
 		t.Fatal("no error")
 	}
 	for _, want := range []string{"PORT", "DEFAULT_LANGUAGE", "COOKIE_SECURE", "BASE_URL", "SMTP_FROM", "LOG_LEVEL",
-		"REMINDER_INTERVAL_MINUTES", "WEBHOOK_INTERVAL_SECONDS", "AUTH_LOCAL_LOGIN"} {
+		"REMINDER_INTERVAL_MINUTES", "WEBHOOK_INTERVAL_SECONDS", "AUTH_LOCAL_LOGIN", "SUITE_INTERNAL_URL"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s: %v", want, err)
 		}
