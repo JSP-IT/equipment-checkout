@@ -69,11 +69,13 @@ async function records(s) {
     camera: await first(s, '/equipment?q=DEMO-AV-02', '/equipment/'),
     projector: await first(s, '/equipment?q=DEMO-AV-01', '/equipment/'),
     overdue: await first(s, '/loans?state=overdue&q=DEMO-TL-01', '/loans/'),
+    missing: await first(s, '/equipment?q=DEMO-TL-02', '/equipment/'), // marked missing by the demo inventory count
+    count: await first(s, '/inventory', '/inventory/'),
   };
 }
 
 const e = await session(en, 'en');
-const { camera, projector, overdue } = await records(e);
+const { camera, projector, overdue, missing, count } = await records(e);
 await shot(e, '/', 'dashboard.png', { fullPage: true });
 await shot(e, '/equipment', 'equipment.png', { fullPage: true });
 await shot(e, projector, 'equipment-item.png', { fullPage: true });
@@ -81,14 +83,20 @@ await shot(e, '/loans', 'loans.png', { fullPage: true });
 await shot(e, overdue, 'loan.png', { fullPage: true });
 await shot(e, '/labels?q=DEMO-AV', 'labels.png');
 await shot(e, '/settings', 'settings.png', { fullPage: true });
+await shot(e, '/inventory', 'inventory.png');
+await shot(e, count, 'inventory-count.png', { fullPage: true });
+await shot(e, missing, 'equipment-missing.png', { fullPage: true });
 
 const f = await session(fi, 'fi');
 await shot(f, '/', 'dashboard-fi.png', { fullPage: true });
 await shot(f, '/loans?state=overdue', 'loans-fi.png');
 
 const dark = await session(en, 'en-dark', { width: 1280, height: 860 }, 'dark');
-await shot(dark, '/', 'dashboard-dark.png');
+await shot(dark, '/', 'dashboard-dark.png', { fullPage: true });
 await shot(dark, camera, 'equipment-item-dark.png');
+await shot(dark, '/inventory', 'inventory-dark.png');
+await shot(dark, count, 'inventory-count-dark.png');
+await shot(dark, missing, 'equipment-missing-dark.png');
 
 const phone = await session(en, 'phone', { width: 390, height: 844 });
 await shot(phone, '/loans?state=overdue', 'mobile.png');
@@ -98,8 +106,9 @@ for (const scheme of ['light', 'dark']) {
   for (const [base, lang] of [[en, 'en'], [fi, 'fi']]) {
     const s = await session(base, `axe-${lang}-${scheme}`, { width: 1280, height: 860 }, scheme, { bypassCSP: true });
     const r = await records(s);
-    const pages = ['/', '/equipment', r.projector, r.camera, '/loans', r.overdue, '/borrowers', '/categories', '/settings',
-      '/settings/webhooks', '/settings/api-tokens', '/audit', '/import', '/labels?q=DEMO', '/account', '/users'];
+    const pages = ['/', '/equipment', '/equipment?missing=1', r.projector, r.camera, r.missing, '/inventory', r.count,
+      '/loans', r.overdue, '/borrowers', '/categories', '/settings', '/settings/webhooks', '/settings/api-tokens', '/audit',
+      '/import', '/labels?q=DEMO', '/account', '/users'];
     for (const path of pages) {
       await s.page.goto(`${base}${path}`);
       await s.page.addScriptTag({ path: axePath });
