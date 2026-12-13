@@ -1,0 +1,76 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$c := $d.Count}}
+<nav aria-label="breadcrumb"><ul><li><a href="/equipment">{{.L.T "nav.equipment"}}</a></li><li><a href="/inventory">{{.L.T "nav.inventory"}}</a></li><li>{{.L.DateTime $c.CountedAt .Loc}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1>{{.Title}}</h1>
+<p>{{with $c.Location}}{{.}}{{else}}{{$.L.T "inventory.all_locations"}}{{end}}{{if $c.Demo}} {{template "demo-tag" .L}}{{end}}</p>
+</div>
+</div>
+
+<section class="stats" aria-label="{{.L.T "dashboard.summary"}}">
+<a class="stat tone-good" href="#found"><span class="stat-value">{{$c.Found}}</span><span class="stat-label">{{.L.T "inventory.found"}}</span></a>
+<a class="stat tone-danger" href="#missing"><span class="stat-value">{{$c.Missing}}</span><span class="stat-label">{{.L.T "inventory.missing"}}</span></a>
+<a class="stat tone-info" href="#on-loan"><span class="stat-value">{{$c.OnLoan}}</span><span class="stat-label">{{.L.T "inventory.on_loan"}}</span></a>
+<a class="stat tone-warning" href="#unknown"><span class="stat-value">{{len $c.UnknownCodes}}</span><span class="stat-label">{{.L.T "inventory.unknown"}}</span></a>
+</section>
+
+<div class="grid-main">
+<section>
+<h2 id="missing">{{.L.T "inventory.missing"}}</h2>
+{{if $d.Missing}}
+<ul class="care-list">
+{{range $d.Missing}}<li><a href="/equipment/{{.EquipmentID}}#problems">{{.AssetTag}} {{.Name}}</a>{{if .Marked}} {{template "badge" (badgeOf "tone-danger" ($.L.T "inventory.marked"))}}{{end}}</li>
+{{end}}
+</ul>
+{{else}}
+<p class="all-clear">{{.L.T "inventory.none_missing"}}</p>
+{{end}}
+
+<h2 id="on-loan">{{.L.T "inventory.on_loan"}}</h2>
+{{if $d.OnLoan}}
+<ul class="care-list">
+{{range $d.OnLoan}}<li><a href="/equipment/{{.EquipmentID}}">{{.AssetTag}} {{.Name}}</a></li>
+{{end}}
+</ul>
+{{else}}
+<p class="empty-line">–</p>
+{{end}}
+
+<h2 id="found">{{.L.T "inventory.found"}}</h2>
+{{if $d.Found}}
+<ul class="care-list">
+{{range $d.Found}}<li><a href="/equipment/{{.EquipmentID}}">{{.AssetTag}} {{.Name}}</a></li>
+{{end}}
+</ul>
+{{else}}
+<p class="empty-line">–</p>
+{{end}}
+
+<h2 id="unknown">{{.L.T "inventory.unknown"}}</h2>
+<p class="muted"><small>{{.L.T "inventory.unknown_help"}}</small></p>
+{{if $c.UnknownCodes}}
+<ul class="care-list">
+{{range $c.UnknownCodes}}<li><code class="wrap">{{.}}</code></li>
+{{end}}
+</ul>
+{{else}}
+<p class="empty-line">–</p>
+{{end}}
+</section>
+
+<aside>
+<section class="panel">
+<dl class="details">
+<dt>{{.L.T "inventory.counted_at"}}</dt><dd>{{.L.DateTime $c.CountedAt .Loc}}</dd>
+<dt>{{.L.T "inventory.counter"}}</dt><dd>{{$c.Counter}}</dd>
+<dt>{{.L.T "field.location"}}</dt><dd>{{with $c.Location}}{{.}}{{else}}{{$.L.T "inventory.all_locations"}}{{end}}</dd>
+{{with $c.SourceApp}}<dt>{{$.L.T "inventory.app"}}</dt><dd>{{appName $.L .}}</dd>{{end}}
+{{with $c.Note}}<dt>{{$.L.T "field.notes"}}</dt><dd class="notes">{{.}}</dd>{{end}}
+</dl>
+<p><small class="muted">{{.L.T "inventory.recorded" (.L.DateTime $c.CreatedAt .Loc) $c.CreatedActor}}</small></p>
+</section>
+</aside>
+</div>
+{{end}}

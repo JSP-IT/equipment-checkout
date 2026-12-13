@@ -122,20 +122,27 @@ func (s *Server) suiteSummary(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	missing, err := s.store.MissingCount(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	tone := func(n int, t string) string {
 		if n == 0 {
 			return "neutral"
 		}
 		return t
 	}
+	// The items out are on the register's own overview; the summary has room for four figures, and the missing
+	// items need someone to act.
 	overdue, dueToday := counts[domain.LoanOverdue], counts[domain.LoanDueToday]
 	writeJSON(w, http.StatusOK, summaryResponse{Contract: 1, App: suiteApp, Items: []summaryItem{
 		{ID: "overdue", Label: l.T("summary.overdue"), Value: overdue, Tone: tone(overdue, "danger"),
 			URL: s.suiteURL("/loans?state=" + string(domain.LoanOverdue))},
 		{ID: "due_today", Label: l.T("summary.due_today"), Value: dueToday, Tone: tone(dueToday, "warning"),
 			URL: s.suiteURL("/loans?state=" + string(domain.LoanDueToday))},
-		{ID: "on_loan", Label: l.T("summary.on_loan"), Value: counts[domain.LoanOpen], Tone: "neutral",
-			URL: s.suiteURL("/loans?state=" + string(domain.LoanOpen))},
+		{ID: "missing", Label: l.T("summary.missing"), Value: missing, Tone: tone(missing, "danger"),
+			URL: s.suiteURL("/equipment?missing=1")},
 		{ID: "available", Label: l.T("summary.available"), Value: avail[domain.Available], Tone: tone(avail[domain.Available], "good"),
 			URL: s.suiteURL("/equipment?availability=" + string(domain.Available))},
 	}})

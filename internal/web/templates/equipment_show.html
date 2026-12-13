@@ -5,7 +5,7 @@
 <div class="page-head">
 <div>
 <h1>{{$e.Name}}</h1>
-<p><strong>{{$e.AssetTag}}</strong> {{template "badge" (availabilityBadge .L $e.Availability)}} {{template "badge" (conditionBadge .L $e.Condition)}}{{if $e.Demo}} {{template "demo-tag" .L}}{{end}}</p>
+<p><strong>{{$e.AssetTag}}</strong> {{template "badge" (availabilityBadge .L $e.Availability)}} {{template "badge" (conditionBadge .L $e.Condition)}}{{if $e.Missing}} <a href="#problems">{{template "badge" (badgeOf "tone-danger" (.L.T "missing.badge"))}}</a>{{end}}{{if $e.Demo}} {{template "demo-tag" .L}}{{end}}</p>
 </div>
 <div class="actions">
 {{if .CanManageEquipment}}<a href="/equipment/{{$e.ID}}/edit" role="button" class="secondary">{{.L.T "common.edit"}}</a>{{end}}
@@ -41,6 +41,7 @@
 <p><strong>{{problemKind $.L .Kind}}</strong> {{if .Resolved}}{{template "badge" (badgeOf "tone-good" ($.L.T "problem.resolved"))}}{{else}}{{template "badge" (badgeOf "tone-warning" ($.L.T "problem.open"))}}{{end}}{{if .Demo}} {{template "demo-tag" $.L}}{{end}}<br>
 <small class="muted">{{$.L.T "problem.reported_by" ($.L.DateTime .ReportedAt $.Loc) .ReportedActor}}</small></p>
 {{with .Note}}<p class="notes">{{.}}</p>{{end}}
+{{if .CountID}}<p><small>{{$.L.T "problem.from_count"}} <a href="/inventory/{{.CountID}}">{{$.L.T "inventory.count_of" ($.L.DateTime .ReportedAt $.Loc)}}</a></small></p>{{end}}
 {{if or .Maintenance .SourceApp}}<p><small>{{if .Maintenance}}{{$.L.T "problem.took_out"}}{{end}}{{if and .Maintenance .SourceApp}} · {{end}}{{if .SourceApp}}{{$.L.T "problem.from" (appName $.L .SourceApp)}} {{if .SourceURL}}<a href="{{.SourceURL}}" rel="noopener noreferrer">{{.SourceTitle}}</a>{{else}}{{.SourceTitle}}{{end}}{{end}}</small></p>{{end}}
 {{if .Resolved}}
 <p><small class="muted">{{$.L.T "problem.resolved_by" ($.L.DateTime .ResolvedAt $.Loc) .ResolvedActor}}</small></p>

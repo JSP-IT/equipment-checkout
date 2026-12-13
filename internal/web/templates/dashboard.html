@@ -67,6 +67,19 @@
 <p class="muted">{{.L.T "dashboard.none_care"}}</p>
 {{end}}
 </section>
+<section>
+<h2>{{.L.T "dashboard.missing"}}</h2>
+{{if $d.Missing}}
+<ul class="care-list">
+{{range $d.Missing}}
+<li><a href="/equipment/{{.EquipmentID}}#problems">{{.AssetTag}} {{.EquipmentName}}</a>{{with .Location}} · {{.}}{{end}} {{template "badge" (badgeOf "tone-danger" ($.L.T "missing.badge"))}} <small class="muted">{{$.L.T "dashboard.missing_since" ($.L.DateTime .ReportedAt $.Loc)}}{{if .CountID}} · <a href="/inventory/{{.CountID}}">{{$.L.T "nav.inventory"}}</a>{{end}}</small></li>
+{{end}}
+</ul>
+{{if gt $d.MissingCount (len $d.Missing)}}<p><a href="/equipment?missing=1">{{.L.T "filter.missing"}} ({{$d.MissingCount}})</a></p>{{end}}
+{{else}}
+<p class="muted">{{.L.T "dashboard.none_missing"}}</p>
+{{end}}
+</section>
 {{end}}
 
 {{if $d.Activity}}

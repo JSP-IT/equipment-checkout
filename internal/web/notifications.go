@@ -43,6 +43,7 @@ const (
 	kindLoanDueSoon = "loan_due_soon" // a loan of the person is due within domain.DueSoonDays
 	kindLoanOverdue = "loan_overdue"  // a loan of the person is late
 	kindCareDue     = "care_due"      // an inspection, calibration or warranty end is near or has passed (administrators)
+	kindItemMissing = "item_missing"  // an item is marked missing (administrators)
 )
 
 // Limits of the notifications.
@@ -64,6 +65,10 @@ const (
 //     end within 30 days (warning, from the start of the day 30 days before the date), or its inspection or
 //     calibration date has passed (danger, from the start of the day after). The IDs are those of the agenda:
 //     inspection:<item>, calibration:<item> and warranty:<item>.
+//   - item_missing (danger), for administrators only: an item that is not retired is marked missing, by an
+//     inventory count that did not find it or by a missing report. The time is when it was reported; the
+//     notification goes away when the item is found, returned or checked out, or the report is resolved. ID
+//     missing:<report>.
 //
 // Day starts are in the register's time zone. The suite shows the notifications of every app in one list, so these
 // IDs are only unique within the register's notifications.
@@ -92,7 +97,8 @@ func (s *Server) suiteNotifications(w http.ResponseWriter, r *http.Request) {
 		{ID: kindLoanOverdue, Label: l.T("notify.kind.loan_overdue")},
 	}
 	if user.Role == store.RoleAdmin {
-		kinds = append(kinds, notificationKind{ID: kindCareDue, Label: l.T("dashboard.care")})
+		kinds = append(kinds, notificationKind{ID: kindCareDue, Label: l.T("dashboard.care")},
+			notificationKind{ID: kindItemMissing, Label: l.T("notify.kind.item_missing")})
 	}
 	writeJSON(w, http.StatusOK, notificationsResponse{Contract: 1, App: suiteApp, Kinds: kinds, Items: items})
 }
@@ -174,6 +180,18 @@ func (s *Server) notificationItems(ctx context.Context, user store.User, l i18n.
 				}
 				add(at, it)
 			}
+		}
+		missing, err := s.store.OpenMissing(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range missing {
+			detail := ""
+			if p.Location != "" {
+				detail = l.T("field.location") + ": " + p.Location
+			}
+			add(p.ReportedAt, notificationItem{ID: "missing:" + p.ID, Kind: kindItemMissing, Severity: "danger",
+				Title: l.T("notify.missing", p.AssetTag+" "+p.EquipmentName), Detail: detail, URL: s.suiteURL("/equipment/" + p.EquipmentID)})
 		}
 	}
 

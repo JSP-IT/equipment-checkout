@@ -76,7 +76,7 @@ func TestSuiteNotificationsAccess(t *testing.T) {
 	}
 	resp, n, _ := notificationsRequest(e, tok, "?since=2026-11-12T08:00:00Z", "en")
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || n.Contract != 1 || n.App != clientID ||
-		n.Items == nil || len(n.Kinds) != 3 {
+		n.Items == nil || len(n.Kinds) != 4 {
 		t.Fatalf("notifications: status %d, %+v", resp.StatusCode, n)
 	}
 	_, fi, _ := notificationsRequest(e, tok, "?since=2026-11-12T08:00:00%2B02:00", "fi-FI,fi;q=0.9")
@@ -88,13 +88,14 @@ func TestSuiteNotificationsAccess(t *testing.T) {
 		kindLoanDueSoon: {"Your loans due soon", "Pian erääntyvät lainasi"},
 		kindLoanOverdue: {"Your overdue loans", "Myöhässä olevat lainasi"},
 		kindCareDue:     {"Inspections, calibrations and warranties", "Tarkastukset, kalibroinnit ja takuut"},
+		kindItemMissing: {"Missing items", "Kateissa olevat välineet"},
 	}
 	for id, w := range want {
 		if labels[id] != w {
 			t.Errorf("kind %s: labels %v, want %v", id, labels[id], w)
 		}
 	}
-	// The care dates are for administrators only.
+	// The care dates and the missing items are for administrators only.
 	_, n, _ = notificationsRequest(e, staffToken(t, p), "", "en")
 	if len(n.Kinds) != 2 || n.Kinds[0].ID != kindLoanDueSoon || n.Kinds[1].ID != kindLoanOverdue {
 		t.Errorf("user's kinds: %+v", n.Kinds)
@@ -141,7 +142,7 @@ func checkNotifications(t *testing.T, name string, n notificationsResponse, sinc
 			t.Errorf("%s %s: title %q, detail %q", name, it.ID, it.Title, it.Detail)
 		}
 		want := "http://lending.example.test/loans/"
-		if it.Kind == kindCareDue {
+		if it.Kind == kindCareDue || it.Kind == kindItemMissing {
 			want = "http://lending.example.test/equipment/"
 		}
 		if !strings.HasPrefix(it.URL, want) {

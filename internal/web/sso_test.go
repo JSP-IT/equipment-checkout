@@ -364,7 +364,8 @@ func TestSuiteSummary(t *testing.T) {
 	if byID["overdue"].Value == 0 || byID["overdue"].Tone != "danger" || byID["overdue"].Label != "Myöhässä olevat lainat" {
 		t.Errorf("overdue item: %+v", byID["overdue"])
 	}
-	if byID["available"].Value == 0 || byID["on_loan"].Value == 0 || byID["due_today"].Value == 0 {
+	// The demo data's inventory count marked the laser level missing.
+	if byID["available"].Value == 0 || byID["missing"].Value != 1 || byID["missing"].Tone != "danger" || byID["due_today"].Value == 0 {
 		t.Errorf("items: %+v", s.Items)
 	}
 	_, en := summaryRequest(e, p.Sign(t, admin), "en-GB,en;q=0.8")

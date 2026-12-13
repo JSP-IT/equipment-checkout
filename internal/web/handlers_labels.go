@@ -15,15 +15,19 @@ import (
 
 // itemURL returns the absolute address of an item's page: under BASE_URL, or else under the address the request
 // came to.
-func (s *Server) itemURL(r *http.Request, id string) string {
-	if u := s.suiteURL("/equipment/" + id); u != "" {
+func (s *Server) itemURL(r *http.Request, id string) string { return s.absURL(r, "/equipment/"+id) }
+
+// absURL returns the absolute address of a page of the register: under BASE_URL, or else under the address the
+// request came to.
+func (s *Server) absURL(r *http.Request, path string) string {
+	if u := s.suiteURL(path); u != "" {
 		return u
 	}
 	scheme := "http"
 	if r.TLS != nil || s.cfg.CookieSecure {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host + "/equipment/" + id
+	return scheme + "://" + r.Host + path
 }
 
 // qrSVG draws a QR code as an SVG image with a quiet zone of four modules.

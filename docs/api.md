@@ -2,7 +2,7 @@
 
 Equipment Checkout has a versioned API under `/api/v1` and optional outgoing webhook events, so that other systems,
 such as an inventory or a resource booking app, can read the equipment and its availability, lend and return items,
-and hear about changes. Neither is needed to use the register, and the register needs no other system to work.
+record inventory counts, and hear about changes. Neither is needed to use the register, and the register needs no other system to work.
 
 - The API is described in [OpenAPI 3.1](../api/openapi.json), served by every installation at
   `GET /api/v1/openapi.json` (no token needed).
@@ -17,9 +17,10 @@ The API and the events follow the
 [JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md)
 1.0.0 (see the [README](../README.md#interoperability) for what that covers). The tests check every route against
 the OpenAPI document, the document's examples and real answers against its schemas, every error answer against the
-standard's error format, and every event against the standard's envelope and its own schema. No integration with a
-particular inventory or booking product has been built or tested; the API and the events are the documented,
-tested way for such a system to connect.
+standard's error format, and every event against the standard's envelope and its own schema. Stock Counter, the
+suite's phone app for counting, uses the inventory endpoints. No integration with another inventory or booking
+product has been built or tested; the API and the events are the documented, tested way for such a system to
+connect.
 
 ## Contents
 
@@ -46,12 +47,14 @@ Authorization: Bearer eqc_...
   working at once. Changes made with a token are recorded in the audit trail as `API: <token name>`.
 - **Single sign-on access tokens.** With single sign-on on, an access token of a person from the provider works
   too, if its audience includes the register's client and the person has a role in it. The person is linked like at
-  sign-in, and their changes are recorded under their name.
+  sign-in, and their changes are recorded under their name. A token issued to another client of the provider, such
+  as the phone app Stock Counter, works when the provider adds the register's client to its audience and its roles
+  in the register to the token (see the README).
 
 | Access | Read token | Person with the `user` role | Write token, person with the `admin` role |
 | --- | --- | --- | --- |
-| Read equipment, categories, availability and loans | ✓ | ✓ | ✓ |
-| Read and add borrowers; check out, return and extend loans | | ✓ | ✓ |
+| Read equipment, categories, availability, loans, the items to count and inventory counts | ✓ | ✓ | ✓ |
+| Read and add borrowers; check out, return and extend loans; record inventory counts | | ✓ | ✓ |
 | Add, change and delete equipment | | | ✓ |
 
 A token without the needed access gets `403 forbidden`. The API is not affected by `AUTH_LOCAL_LOGIN`.
@@ -73,8 +76,9 @@ A token without the needed access gets `403 forbidden`. The API is not affected 
 - **Deprecated paging.** Pages also carry `nextAfter`, the same position as an item ID, and lists still accept it as
   `after`, as in version 0.1. Both are deprecated: use `cursor` and `nextCursor`. They keep working within `/api/v1`.
   Sending both `cursor` and `after` is refused with `400 invalid_parameter`.
-- **Bodies** are JSON, at most 256 KiB. Fields the API does not know are ignored, so that a client can send fields
-  that a later version understands; a body that is not one JSON object is refused with `400 invalid_json`.
+- **Bodies** are JSON, at most 256 KiB (4 MiB for an inventory count). Fields the API does not know are ignored, so
+  that a client can send fields that a later version understands; a body that is not one JSON object is refused with
+  `400 invalid_json`.
 - **Optimistic locking.** An item has a `version`, which starts at 1 and grows with every change. `GET`, `POST` and
   `PATCH` of an item send it as the `ETag` header (`ETag: "3"`). `PATCH` with `If-Match: "3"` (or `"version": 3` in
   the body) is refused with `412 version_mismatch`, and changes nothing, when someone changed the item after
@@ -105,6 +109,9 @@ A token without the needed access gets `403 forbidden`. The API is not affected 
 | `GET /api/v1/loans/{id}` | read | One loan. |
 | `POST /api/v1/loans/{id}/return` | lend | Return it, with an optional `condition` and `note`. |
 | `POST /api/v1/loans/{id}/extend` | lend | Change the due date: `{"dueDate": "2026-12-20"}`. |
+| `GET /api/v1/inventory/items` | read | The items to count (not retired), with their `codes`, `location`, `onLoan` and `missing`; filter `location`. |
+| `POST /api/v1/inventory/counts` | lend | Record an inventory count (see below). `201` with the count. |
+| `GET /api/v1/inventory/counts/{id}` | read | One inventory count with the result of each item. |
 
 **Checking out.** `POST /api/v1/loans` takes `equipmentId` and either `borrowerId` or `borrower` (`{name,
 reference, group, email}`: a borrower with the same `reference` is used, otherwise a new one is added), an optional
@@ -117,6 +124,35 @@ loan per item: of two simultaneous checkouts of the same item, exactly one succe
 **Loan states.** A loan is `open` until two days before its due date, then `due_soon`, `due_today` on the due date
 and `overdue` from the next day; `daysOverdue` counts the days after the due date. A returned loan is `returned`.
 The states are worked out for today in the register's time zone each time a loan is read.
+
+**Inventory counts.** Since 0.5.0 a phone app such as Stock Counter can count the items by their QR labels:
+
+1. `GET /api/v1/inventory/items` (paged, optionally `?location=`) gives each item that is not retired with its
+   `codes`: the address in its QR label (`https://lending.example.com/equipment/{id}`) and its asset tag. A scanned
+   code matches an item when it equals one of the codes (the asset tag without regard to case) or is an address that
+   ends in `/equipment/{id}`, so that labels printed under another address of the register match too. `onLoan`
+   tells which items are expected to be away; `missing` which are marked missing already.
+2. The count happens offline.
+3. `POST /api/v1/inventory/counts` with an `Idempotency-Key` records the result: `countedAt` (RFC 3339, now by
+   default, at most an hour ahead), `counter` (by default the caller), `location` (the location counted; empty for
+   all), `note`, `app` (such as `stock-counter`), and the lists `found`, `missing` and `onLoan` (item IDs; an item in
+   one list only, 20 000 items at most) and `unknown` (scanned codes that matched no item, 1 000 at most). At least
+   one item or code is needed.
+
+What the register does with a count, in one transaction:
+
+- Each **missing** item is marked missing: it gets a missing report linked to the count, unless it is marked missing
+  already. A missing item that is on loan by now is recorded as on loan and not marked; a retired one is recorded
+  but not marked.
+- Each item **found** has its open missing reports resolved.
+- An ID of no item is kept with the unknown codes.
+- The count is recorded once per caller and `Idempotency-Key`, also when the same count is sent again after the
+  stored answer has expired (24 hours).
+
+An item stays marked missing until it is found in a count, returned or checked out, or an administrator resolves
+the report on the item's page. Marked items have a filter on the equipment list (`/equipment?missing=1`), a badge
+on the list and the item's page, a section on the overview, the `missing` figure of the suite summary and, for
+administrators, an `item_missing` notification. The counts are listed under *Equipment → Inventory counts*.
 
 ## Examples
 
@@ -137,6 +173,13 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 # Return it.
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"condition": "good"}' "$BASE/api/v1/loans/5c1e…/return"
+
+# Record an inventory count of the storage room.
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: count-2026-12-12-storage" \
+  -d '{"location": "Storage room", "app": "stock-counter", "found": ["0b8f…"], "missing": ["7c2d…"],
+       "onLoan": [], "unknown": ["6417700050015"]}' \
+  "$BASE/api/v1/inventory/counts"
 ```
 
 A loan as the API answers it (the same shape is the `data` of the loan events):
@@ -170,7 +213,7 @@ A loan as the API answers it (the same shape is the `data` of the loan events):
   `409 idempotency_key_in_use`, so the register never answers that code.
 - Server errors (`5xx`) are not stored, so they can be retried.
 
-Use a key for every checkout and borrower that a retry could otherwise create twice.
+Use a key for every checkout, borrower and inventory count that a retry could otherwise create twice.
 
 ## Errors
 

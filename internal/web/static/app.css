@@ -365,6 +365,15 @@ code.secret {
 .filters.three {
   grid-template-columns: 2fr 1fr auto;
 }
+.filters.with-check {
+  grid-template-columns: 2fr 1fr 1fr 1fr auto auto;
+}
+.filters .check {
+  margin-bottom: 0;
+}
+.filters .check input {
+  margin: 0;
+}
 .filters input,
 .filters select,
 .filters button {
@@ -583,7 +592,8 @@ a.sso[role="button"] {
 
 @media (max-width: 900px) {
   .filters,
-  .filters.three {
+  .filters.three,
+  .filters.with-check {
     grid-template-columns: 1fr 1fr;
   }
   .filters input[type="search"] {

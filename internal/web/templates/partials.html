@@ -27,7 +27,7 @@
 <td data-label="{{$p.L.T "field.category"}}">{{with .CategoryName}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
 <td data-label="{{$p.L.T "field.location"}}">{{with .Location}}{{.}}{{else}}<span class="muted">–</span>{{end}}</td>
 <td data-label="{{$p.L.T "field.condition"}}">{{template "badge" (conditionBadge $p.L .Condition)}}</td>
-<td data-label="{{$p.L.T "field.availability"}}">{{template "badge" (availabilityBadge $p.L .Availability)}}{{with .Loan}}<br><small class="muted">{{$p.L.DueText .DueDate false $p.Today}}</small>{{end}}</td>
+<td data-label="{{$p.L.T "field.availability"}}">{{template "badge" (availabilityBadge $p.L .Availability)}}{{if .Missing}} {{template "badge" (badgeOf "tone-danger" ($p.L.T "missing.badge"))}}{{end}}{{with .Loan}}<br><small class="muted">{{$p.L.DueText .DueDate false $p.Today}}</small>{{end}}</td>
 </tr>
 {{end}}
 </tbody>

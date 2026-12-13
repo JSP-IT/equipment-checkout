@@ -227,8 +227,8 @@ func TestSuiteDemo(t *testing.T) {
 }
 
 // fillSuiteData adds real records of every kind besides the demo data: settings, a category with its own loan
-// period, items with and without a category, borrowers (one anonymised), open and returned loans and a reminder
-// delivery.
+// period, items with and without a category, borrowers (one anonymised), open and returned loans, problem reports,
+// an inventory count that marked an item missing and a reminder delivery.
 func fillSuiteData(e *env) {
 	e.t.Helper()
 	ctx := context.Background()
@@ -257,6 +257,13 @@ func fillSuiteData(e *env) {
 	fixed, _, _, err := e.st.ReportProblem(ctx, store.ProblemInput{EquipmentID: stand.ID, Kind: domain.ProblemMissing}, admin)
 	must(err)
 	must(e.st.ResolveProblem(ctx, stand.ID, fixed.ID, admin))
+	box, err := e.st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "ST-3", Name: "Cable box", Location: "Stage store",
+		Condition: domain.ConditionGood, Status: domain.StatusActive}, admin)
+	must(err)
+	_, _, err = e.st.RecordInventory(ctx, store.InventoryInput{CountedAt: testNow.Add(-2 * time.Hour), Counter: "Stage crew",
+		Location: "Stage store", Note: "Before the show", SourceApp: "stock-counter", Found: []string{light.ID, stand.ID},
+		Missing: []string{box.ID}, Unknown: []string{"OLD-77"}, CallerKey: "test", IdempotencyKey: "count-1"}, admin)
+	must(err)
 	kim := e.realBorrower("Kim Example")
 	gone := e.realBorrower("Gone Example")
 	loan, err := e.st.Checkout(ctx, store.CheckoutInput{EquipmentID: light.ID, BorrowerID: gone.ID, DueDate: testToday.AddDays(2), Note: "Show",
@@ -332,6 +339,9 @@ func normalized(t *testing.T, doc suiteExportDocument) store.SuiteData {
 	for i := range d.Problems {
 		d.Problems[i].ReportedBy, d.Problems[i].ResolvedBy = ref(d.Problems[i].ReportedBy), ref(d.Problems[i].ResolvedBy)
 	}
+	for i := range d.InventoryCounts {
+		d.InventoryCounts[i].CreatedBy = ref(d.InventoryCounts[i].CreatedBy)
+	}
 	for i := range d.ReminderDeliveries {
 		d.ReminderDeliveries[i].ID = 0
 	}
@@ -360,7 +370,7 @@ func TestSuiteExportAndImportRoundTrip(t *testing.T) {
 			t.Errorf("demo item %s exported", it.AssetTag)
 		}
 	}
-	want := map[string]int{"categories": 1, "equipment": 2, "borrowers": 2, "loans": 2, "problems": 2, "reminderDeliveries": 1}
+	want := map[string]int{"categories": 1, "equipment": 3, "borrowers": 2, "loans": 2, "problems": 3, "inventoryCounts": 1, "reminderDeliveries": 1}
 	for k, n := range want {
 		if doc.Counts[k] != n {
 			t.Errorf("%s: %d, want %d", k, doc.Counts[k], n)
@@ -415,6 +425,11 @@ func TestSuiteExportAndImportRoundTrip(t *testing.T) {
 	if !strings.Contains(mustJSON(t, got.Problems), "https://handovers.new.example/handovers/5") ||
 		!strings.Contains(mustJSON(t, got.Equipment), `"inspectionDue":"`+testToday.AddDays(40).String()+`"`) {
 		t.Errorf("problems %s, equipment %s", mustJSON(t, got.Problems), mustJSON(t, got.Equipment))
+	}
+	// The inventory count keeps its lines, and the missing report its link to the count.
+	if len(got.InventoryCounts) != 1 || len(got.InventoryCounts[0].Items) != 3 ||
+		!strings.Contains(mustJSON(t, got.Problems), `"countId":"`+got.InventoryCounts[0].ID+`"`) {
+		t.Errorf("inventory counts %s", mustJSON(t, got.InventoryCounts))
 	}
 	if g, w := mustJSON(t, got), mustJSON(t, wantData); g != w {
 		t.Errorf("round trip differs:\n got %s\nwant %s", g, w)
@@ -505,6 +520,11 @@ func TestSuiteImportValidation(t *testing.T) {
 		"problem item":     {bad(func(d *suiteExportDocument) { d.Data.Problems[0].EquipmentID = "00000000-0000-4000-8000-000000000000" }), 400, "invalid_document"},
 		"problem source":   {bad(func(d *suiteExportDocument) { d.Data.Problems[0].SourceURL = "javascript:alert(1)" }), 400, "invalid_document"},
 		"problem user ref": {bad(func(d *suiteExportDocument) { d.Data.Problems[0].ReportedBy = ptr("u404") }), 400, "invalid_document"},
+		"problem count":    {bad(func(d *suiteExportDocument) { d.Data.Problems[0].CountID = ptr("00000000-0000-4000-8000-000000000000") }), 400, "invalid_document"},
+		"count result":     {bad(func(d *suiteExportDocument) { d.Data.InventoryCounts[0].Items[0].Result = "lost" }), 400, "invalid_document"},
+		"count user ref":   {bad(func(d *suiteExportDocument) { d.Data.InventoryCounts[0].CreatedBy = ptr("u404") }), 400, "invalid_document"},
+		"count app":        {bad(func(d *suiteExportDocument) { d.Data.InventoryCounts[0].SourceApp = "Stock Counter" }), 400, "invalid_document"},
+		"count time":       {bad(func(d *suiteExportDocument) { d.Data.InventoryCounts[0].CountedAt = "yesterday" }), 400, "invalid_document"},
 	}
 	for name, c := range cases {
 		resp, body := suiteCall(b, http.MethodPost, "/api/suite/import", token, c.body)

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -27,6 +28,18 @@ type DemoData struct {
 	Borrowers  []BorrowerInput
 	Loans      []DemoLoan
 	Problems   []DemoProblem
+	Counts     []DemoCount
+}
+
+// DemoCount is an example inventory count. Its missing items are marked missing with a report linked to it.
+type DemoCount struct {
+	By        int // index in DemoData.Users, or DemoCaller
+	CountedAt time.Time
+	Location  string
+	SourceApp string
+	// Indexes in DemoData.Equipment.
+	Found, Missing, OnLoan []int
+	Unknown                []string
 }
 
 // DemoProblem is an example problem report. It is stored as it is: it does not change the item's status (the
@@ -76,7 +89,8 @@ func (s *Store) DemoCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM users WHERE demo = 1) + (SELECT COUNT(*) FROM categories WHERE demo = 1)
 		+ (SELECT COUNT(*) FROM equipment WHERE demo = 1) + (SELECT COUNT(*) FROM borrowers WHERE demo = 1)
-		+ (SELECT COUNT(*) FROM loans WHERE demo = 1) + (SELECT COUNT(*) FROM equipment_problems WHERE demo = 1)`).Scan(&n)
+		+ (SELECT COUNT(*) FROM loans WHERE demo = 1) + (SELECT COUNT(*) FROM equipment_problems WHERE demo = 1)
+		+ (SELECT COUNT(*) FROM inventory_counts WHERE demo = 1)`).Scan(&n)
 	return n, err
 }
 
@@ -94,6 +108,8 @@ func removeDemo(ctx context.Context, tx *sql.Tx) error {
 		"DELETE FROM audit_events WHERE demo = 1",
 		// Problem reports of demo items are demo reports (see ReportProblem); they would go with the items anyway.
 		"DELETE FROM equipment_problems WHERE demo = 1 OR equipment_id IN (SELECT id FROM equipment WHERE demo = 1)",
+		// The lines of an example count go with it.
+		"DELETE FROM inventory_counts WHERE demo = 1",
 		"DELETE FROM equipment WHERE demo = 1",
 		"DELETE FROM borrowers WHERE demo = 1",
 		"DELETE FROM categories WHERE demo = 1",
@@ -216,12 +232,61 @@ func (s *Store) ReplaceDemo(ctx context.Context, data DemoData, caller Actor) (i
 			}
 			n++
 		}
+		for _, c := range data.Counts {
+			if err := insertDemoCount(ctx, tx, c, items, person(c.By)); err != nil {
+				return err
+			}
+			n++
+		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
 	return n, nil
+}
+
+// insertDemoCount stores an example count as it is, with a missing report of each missing item.
+func insertDemoCount(ctx context.Context, tx *sql.Tx, c DemoCount, items []string, by Actor) error {
+	id := NewID()
+	at := c.CountedAt.UTC().Format(time.RFC3339)
+	unknown := "[]"
+	if len(c.Unknown) > 0 {
+		b, err := json.Marshal(c.Unknown)
+		if err != nil {
+			return err
+		}
+		unknown = string(b)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO inventory_counts (id, counted_at, counter, location, source_app, unknown_codes, created_at,
+		created_by, created_actor, demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, id, at, by.Name, c.Location, c.SourceApp, unknown, at,
+		by.userID(), by.Name); err != nil {
+		return err
+	}
+	for _, list := range []struct {
+		items  []int
+		result InventoryResult
+	}{{c.Found, InventoryFound}, {c.Missing, InventoryMissing}, {c.OnLoan, InventoryOnLoan}} {
+		for _, i := range list.items {
+			var tag, name string
+			if err := tx.QueryRowContext(ctx, "SELECT asset_tag, name FROM equipment WHERE id = ?", items[i]).Scan(&tag, &name); err != nil {
+				return err
+			}
+			marked := list.result == InventoryMissing
+			if _, err := tx.ExecContext(ctx, `INSERT INTO inventory_count_items (count_id, equipment_id, asset_tag, name, result, marked)
+				VALUES (?, ?, ?, ?, ?, ?)`, id, items[i], tag, name, list.result, marked); err != nil {
+				return err
+			}
+			if marked {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO equipment_problems (id, equipment_id, kind, note, reported_at, reported_by,
+					reported_actor, count_id, demo) VALUES (?, ?, 'missing', '', ?, ?, ?, ?, 1)`, NewID(), items[i], at, by.userID(), by.Name,
+					id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // EquipmentCount returns the number of items that are not demo data.

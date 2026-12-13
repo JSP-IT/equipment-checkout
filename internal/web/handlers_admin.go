@@ -315,7 +315,7 @@ type auditData struct {
 	Loc    *time.Location
 }
 
-var auditEntities = []string{"equipment", "loan", "borrower", "category", "data", "settings", "webhook", "api_token", "user"}
+var auditEntities = []string{"equipment", "loan", "borrower", "category", "inventory", "data", "settings", "webhook", "api_token", "user"}
 
 func (s *Server) auditPage(w http.ResponseWriter, r *http.Request, req *request) {
 	if !auth.CanManageUsers(req.user) {
@@ -355,6 +355,8 @@ func auditLink(e store.AuditEvent) string {
 		}
 	case "loan":
 		return "/loans/" + e.EntityID
+	case "inventory":
+		return "/inventory/" + e.EntityID
 	case "borrower":
 		if e.Action != store.AuditBorrowerDeleted {
 			return "/borrowers/" + e.EntityID

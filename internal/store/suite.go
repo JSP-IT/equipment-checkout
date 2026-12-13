@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -40,6 +41,9 @@ type SuiteData struct {
 	Loans      []SuiteLoan      `json:"loans"`
 	// Problems are the problem reports of the items (missing in exports of version 0.2 and earlier).
 	Problems []SuiteProblem `json:"problems"`
+	// InventoryCounts are the inventory counts with the result of each item (missing in exports of version 0.4 and
+	// earlier).
+	InventoryCounts []SuiteInventoryCount `json:"inventoryCounts"`
 	// ReminderDeliveries is the reminder log: a reminder in it is not sent again.
 	ReminderDeliveries []SuiteDelivery `json:"reminderDeliveries"`
 	// AuditEvents is the audit trail, oldest first. Imported entries get new numbers.
@@ -106,6 +110,34 @@ type SuiteProblem struct {
 	ResolvedAt     *string `json:"resolvedAt"`
 	ResolvedBy     *string `json:"resolvedBy"` // user ref
 	ResolvedActor  string  `json:"resolvedActor"`
+	// CountID is the inventory count that reported the item missing (version 0.5.0), or null.
+	CountID *string `json:"countId"`
+}
+
+// SuiteInventoryCount is an inventory count. The items keep the asset tag and name they had when counted; their
+// equipmentId may name an item that has since been deleted.
+type SuiteInventoryCount struct {
+	ID           string           `json:"id"`
+	CountedAt    string           `json:"countedAt"`
+	Counter      string           `json:"counter"`
+	Location     string           `json:"location"`
+	Note         string           `json:"note"`
+	SourceApp    string           `json:"sourceApp"`
+	UnknownCodes []string         `json:"unknownCodes"`
+	CreatedAt    string           `json:"createdAt"`
+	CreatedBy    *string          `json:"createdBy"` // user ref
+	CreatedActor string           `json:"createdActor"`
+	Items        []SuiteCountItem `json:"items"`
+}
+
+// SuiteCountItem is the result of one item in an inventory count: found, missing or on_loan. Marked tells that the
+// count marked the item missing.
+type SuiteCountItem struct {
+	EquipmentID string `json:"equipmentId"`
+	AssetTag    string `json:"assetTag"`
+	Name        string `json:"name"`
+	Result      string `json:"result"`
+	Marked      bool   `json:"marked"`
 }
 
 // SuiteBorrower is a borrower.
@@ -169,7 +201,8 @@ type SuiteAuditEvent struct {
 // Counts returns the number of records per kind, as the export and import report them.
 func (d SuiteData) Counts() map[string]int {
 	return map[string]int{"categories": len(d.Categories), "equipment": len(d.Equipment), "borrowers": len(d.Borrowers),
-		"loans": len(d.Loans), "problems": len(d.Problems), "reminderDeliveries": len(d.ReminderDeliveries), "auditEvents": len(d.AuditEvents)}
+		"loans": len(d.Loans), "problems": len(d.Problems), "inventoryCounts": len(d.InventoryCounts),
+		"reminderDeliveries": len(d.ReminderDeliveries), "auditEvents": len(d.AuditEvents)}
 }
 
 // UserRef is the ref of a local user in an export.
@@ -210,7 +243,8 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 		return nil, SuiteData{}, err
 	}
 	data := SuiteData{Categories: []SuiteCategory{}, Equipment: []SuiteEquipment{}, Borrowers: []SuiteBorrower{},
-		Loans: []SuiteLoan{}, Problems: []SuiteProblem{}, ReminderDeliveries: []SuiteDelivery{}, AuditEvents: []SuiteAuditEvent{}}
+		Loans: []SuiteLoan{}, Problems: []SuiteProblem{}, InventoryCounts: []SuiteInventoryCount{}, ReminderDeliveries: []SuiteDelivery{},
+		AuditEvents: []SuiteAuditEvent{}}
 	data.Settings = SuiteSettings{OrgName: l.OrgName, DefaultLoanDays: l.DefaultLoanDays, ReminderBefore: l.ReminderBefore,
 		ReminderOverdue: l.ReminderOverdue, RemindBorrowers: l.RemindBorrowers, RemindStaff: l.RemindStaff}
 
@@ -283,16 +317,52 @@ func (s *Store) SuiteExport(ctx context.Context) ([]SuiteUser, SuiteData, error)
 	}
 
 	if err := scanAll(ctx, tx, `SELECT id, equipment_id, kind, note, maintenance, source_app, source_title, source_url, idempotency_key,
-		reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor FROM equipment_problems ORDER BY reported_at, id`, func(rows *sql.Rows) error {
+		reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor, count_id FROM equipment_problems
+		ORDER BY reported_at, id`, func(rows *sql.Rows) error {
 		var p SuiteProblem
-		var resolved sql.NullString
+		var resolved, count sql.NullString
 		var by, resolvedBy sql.NullInt64
 		if err := rows.Scan(&p.ID, &p.EquipmentID, &p.Kind, &p.Note, &p.Maintenance, &p.SourceApp, &p.SourceTitle, &p.SourceURL,
-			&p.IdempotencyKey, &p.ReportedAt, &by, &p.ReportedActor, &resolved, &resolvedBy, &p.ResolvedActor); err != nil {
+			&p.IdempotencyKey, &p.ReportedAt, &by, &p.ReportedActor, &resolved, &resolvedBy, &p.ResolvedActor, &count); err != nil {
 			return err
 		}
-		p.ReportedBy, p.ResolvedAt, p.ResolvedBy = userRef(by), optText(resolved), userRef(resolvedBy)
+		p.ReportedBy, p.ResolvedAt, p.ResolvedBy, p.CountID = userRef(by), optText(resolved), userRef(resolvedBy), optText(count)
 		data.Problems = append(data.Problems, p)
+		return nil
+	}); err != nil {
+		return nil, SuiteData{}, err
+	}
+
+	counts := map[string]int{} // index by ID
+	if err := scanAll(ctx, tx, `SELECT id, counted_at, counter, location, note, source_app, unknown_codes, created_at, created_by, created_actor
+		FROM inventory_counts ORDER BY counted_at, id`, func(rows *sql.Rows) error {
+		var c SuiteInventoryCount
+		var unknown string
+		var by sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.CountedAt, &c.Counter, &c.Location, &c.Note, &c.SourceApp, &unknown, &c.CreatedAt, &by,
+			&c.CreatedActor); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(unknown), &c.UnknownCodes); err != nil || c.UnknownCodes == nil {
+			c.UnknownCodes = []string{}
+		}
+		c.CreatedBy, c.Items = userRef(by), []SuiteCountItem{}
+		counts[c.ID] = len(data.InventoryCounts)
+		data.InventoryCounts = append(data.InventoryCounts, c)
+		return nil
+	}); err != nil {
+		return nil, SuiteData{}, err
+	}
+	if err := scanAll(ctx, tx, `SELECT count_id, equipment_id, asset_tag, name, result, marked FROM inventory_count_items
+		ORDER BY count_id, asset_tag, equipment_id`, func(rows *sql.Rows) error {
+		var countID string
+		var it SuiteCountItem
+		if err := rows.Scan(&countID, &it.EquipmentID, &it.AssetTag, &it.Name, &it.Result, &it.Marked); err != nil {
+			return err
+		}
+		if i, ok := counts[countID]; ok {
+			data.InventoryCounts[i].Items = append(data.InventoryCounts[i].Items, it)
+		}
 		return nil
 	}); err != nil {
 		return nil, SuiteData{}, err
@@ -491,12 +561,35 @@ func (s *Store) SuiteImport(ctx context.Context, users []SuiteUser, data SuiteDa
 				return err
 			}
 		}
+		// The counts come before the problem reports, which may link to them.
+		for _, c := range data.InventoryCounts {
+			codes := c.UnknownCodes
+			if codes == nil {
+				codes = []string{}
+			}
+			unknown, err := json.Marshal(codes)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO inventory_counts (id, counted_at, counter, location, note, source_app, unknown_codes,
+				created_at, created_by, created_actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.ID, utcText(c.CountedAt), c.Counter, c.Location,
+				c.Note, c.SourceApp, string(unknown), utcText(c.CreatedAt), ref(c.CreatedBy), c.CreatedActor); err != nil {
+				return err
+			}
+			for _, it := range c.Items {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO inventory_count_items (count_id, equipment_id, asset_tag, name, result, marked)
+					VALUES (?, ?, ?, ?, ?, ?)`, c.ID, it.EquipmentID, it.AssetTag, it.Name, it.Result, it.Marked); err != nil {
+					return err
+				}
+			}
+		}
 		for _, p := range data.Problems {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO equipment_problems (id, equipment_id, kind, note, maintenance, source_app,
-				source_title, source_url, idempotency_key, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				source_title, source_url, idempotency_key, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor,
+				count_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				p.ID, p.EquipmentID, p.Kind, p.Note, p.Maintenance, p.SourceApp, p.SourceTitle, p.SourceURL, p.IdempotencyKey,
-				utcText(p.ReportedAt), ref(p.ReportedBy), p.ReportedActor, utcPtr(p.ResolvedAt), ref(p.ResolvedBy), p.ResolvedActor); err != nil {
+				utcText(p.ReportedAt), ref(p.ReportedBy), p.ReportedActor, utcPtr(p.ResolvedAt), ref(p.ResolvedBy), p.ResolvedActor,
+				text(p.CountID)); err != nil {
 				return err
 			}
 		}

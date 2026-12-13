@@ -1,0 +1,45 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav aria-label="breadcrumb"><ul><li><a href="/equipment">{{.L.T "nav.equipment"}}</a></li><li>{{.L.T "nav.inventory"}}</li></ul></nav>
+<div class="page-head">
+<div>
+<h1>{{.L.T "nav.inventory"}}</h1>
+<p class="muted">{{.L.T "inventory.intro"}}</p>
+</div>
+<div class="actions">
+<a href="/equipment?missing=1" role="button" class="secondary outline">{{.L.T "filter.missing"}}</a>
+</div>
+</div>
+{{if $d}}
+<div class="overflow-auto">
+<table class="records striped">
+<thead>
+<tr>
+<th scope="col">{{.L.T "inventory.counted_at"}}</th>
+<th scope="col">{{.L.T "field.location"}}</th>
+<th scope="col">{{.L.T "inventory.counter"}}</th>
+<th scope="col">{{.L.T "inventory.found"}}</th>
+<th scope="col">{{.L.T "inventory.missing"}}</th>
+<th scope="col">{{.L.T "inventory.on_loan"}}</th>
+<th scope="col">{{.L.T "inventory.unknown"}}</th>
+</tr>
+</thead>
+<tbody>
+{{range $d}}
+<tr>
+<td data-label="{{$.L.T "inventory.counted_at"}}"><a href="/inventory/{{.ID}}">{{$.L.DateTime .CountedAt $.Loc}}</a>{{if .Demo}} {{template "demo-tag" $.L}}{{end}}</td>
+<td data-label="{{$.L.T "field.location"}}">{{with .Location}}{{.}}{{else}}<span class="muted">{{$.L.T "inventory.all_locations"}}</span>{{end}}</td>
+<td data-label="{{$.L.T "inventory.counter"}}">{{.Counter}}</td>
+<td data-label="{{$.L.T "inventory.found"}}">{{.Found}}</td>
+<td data-label="{{$.L.T "inventory.missing"}}">{{.Missing}}</td>
+<td data-label="{{$.L.T "inventory.on_loan"}}">{{.OnLoan}}</td>
+<td data-label="{{$.L.T "inventory.unknown"}}">{{len .UnknownCodes}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty-line">{{.L.T "inventory.none"}}</p>
+{{end}}
+{{end}}

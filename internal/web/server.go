@@ -185,6 +185,8 @@ func (s *Server) Handler() http.Handler {
 	authed("POST /equipment/{id}/problems/{pid}/resolve", s.problemResolve)
 	authed("GET /equipment/{id}/qr.svg", s.equipmentQR)
 	authed("GET /labels", s.labels)
+	authed("GET /inventory", s.inventoryList)
+	authed("GET /inventory/{id}", s.inventoryShow)
 	authed("GET /loans", s.loanList)
 	authed("GET /loans/{id}", s.loanShow)
 	authed("POST /loans/{id}/return", s.loanReturn)
@@ -393,6 +395,8 @@ func (s *Server) limitBody(next http.Handler) http.Handler {
 			limit = maxImportBody
 		case r.Method == http.MethodPost && r.URL.Path == "/import":
 			limit = maxCSVBody
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/inventory/counts":
+			limit = maxCountBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
