@@ -264,11 +264,15 @@ func checkout(ctx context.Context, tx *sql.Tx, id string, in CheckoutInput, now 
 		}
 		return err
 	}
-	return audit(ctx, tx, now, a, AuditLoanCheckedOut, id, "equipment "+in.EquipmentID+", due "+in.DueDate.String(), demo)
+	if err := audit(ctx, tx, now, a, AuditLoanCheckedOut, id, "equipment "+in.EquipmentID+", due "+in.DueDate.String(), demo); err != nil {
+		return err
+	}
+	// An item that is checked out is at hand: it is no longer missing.
+	return resolveMissing(ctx, tx, in.EquipmentID, now, a, FoundAtCheckout)
 }
 
 // Return records the return of a loan and its loan.returned event. A condition, when given, becomes the item's
-// condition.
+// condition. Open missing reports of the item are resolved.
 func (s *Store) Return(ctx context.Context, loanID string, condition domain.Condition, note string, a Actor) (Loan, error) {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := returnLoan(ctx, tx, loanID, condition, note, s.nowText(), a); err != nil {
@@ -317,7 +321,11 @@ func returnLoan(ctx context.Context, tx *sql.Tx, loanID string, condition domain
 			}
 		}
 	}
-	return audit(ctx, tx, now, a, AuditLoanReturned, loanID, details, demo)
+	if err := audit(ctx, tx, now, a, AuditLoanReturned, loanID, details, demo); err != nil {
+		return err
+	}
+	// A returned item is back: it is no longer missing.
+	return resolveMissing(ctx, tx, equipmentID, now, a, FoundAtReturn)
 }
 
 // Extend changes the due date of an open loan and records its loan.extended event. The reminders start over for

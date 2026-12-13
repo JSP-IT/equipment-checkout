@@ -228,6 +228,10 @@ func Data(lang string, now time.Time, loc *time.Location) store.DemoData {
 		}
 		d.Problems = append(d.Problems, dp)
 	}
+	// Yesterday's inventory count of the storage room, made with Stock Counter: the laser level was not found and
+	// is marked missing; a label of no item was scanned.
+	d.Counts = []store.DemoCount{{By: maija, CountedAt: at(1, 15, 10), Location: pick("Storage room", "Varasto"), SourceApp: "stock-counter",
+		Found: []int{11, 13}, Missing: []int{10}, OnLoan: []int{9, 12}, Unknown: []string{"DEMO-TL-04"}}}
 	for _, b := range borrowers {
 		d.Borrowers = append(d.Borrowers, store.BorrowerInput{Name: b.name, Reference: b.reference, Group: pick(b.groupEN, b.groupFI),
 			Email: b.email, Active: true})

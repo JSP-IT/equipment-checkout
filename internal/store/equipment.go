@@ -33,6 +33,9 @@ type Equipment struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	Demo           bool
+	// Missing tells that the item has an open missing report: it was not found, for example in an inventory count,
+	// and needs to be looked for.
+	Missing bool
 	// Loan is the open loan of an item that is out, or nil.
 	Loan *Loan
 }
@@ -95,16 +98,24 @@ type EquipmentFilter struct {
 	IncludeRetired bool
 	ExternalRef    string
 	UpdatedSince   time.Time
+	// Missing lists only the items marked missing.
+	Missing bool
+	// Location lists only the items in this location (exact, case-insensitive).
+	Location string
 	// After and Limit page through the items in ID order (the API); without Limit all items are listed by
 	// asset tag.
 	After string
 	Limit int
 }
 
+// missingExists is true for an item (e) with an open missing report.
+const missingExists = `EXISTS (SELECT 1 FROM equipment_problems mp WHERE mp.equipment_id = e.id AND mp.kind = 'missing' AND mp.resolved_at IS NULL)`
+
 const equipmentSelect = `SELECT e.id, e.asset_tag, e.name, COALESCE(e.category_id, ''), COALESCE(c.name, ''), COALESCE(c.loan_days, 0),
 	e.description, e.serial_number, e.location, e.condition, e.status, e.notes, e.external_ref, e.version, e.created_at, e.updated_at, e.demo,
 	COALESCE(e.inspection_due, ''), COALESCE(e.calibration_due, ''), COALESCE(e.warranty_ends, ''),
-	COALESCE(l.id, ''), COALESCE(l.borrower_id, ''), COALESCE(b.name, ''), COALESCE(l.due_date, ''), COALESCE(l.checked_out_at, '')
+	COALESCE(l.id, ''), COALESCE(l.borrower_id, ''), COALESCE(b.name, ''), COALESCE(l.due_date, ''), COALESCE(l.checked_out_at, ''),
+	` + missingExists + `
 	FROM equipment e
 	LEFT JOIN categories c ON c.id = e.category_id
 	LEFT JOIN loans l ON l.equipment_id = e.id AND l.returned_at IS NULL
@@ -115,7 +126,7 @@ func scanEquipment(row interface{ Scan(...any) error }) (Equipment, error) {
 	var created, updated, inspection, calibration, warranty, loanID, borrowerID, borrowerName, due, out string
 	err := row.Scan(&e.ID, &e.AssetTag, &e.Name, &e.CategoryID, &e.CategoryName, &e.LoanDays, &e.Description, &e.SerialNumber,
 		&e.Location, &e.Condition, &e.Status, &e.Notes, &e.ExternalRef, &e.Version, &created, &updated, &e.Demo,
-		&inspection, &calibration, &warranty, &loanID, &borrowerID, &borrowerName, &due, &out)
+		&inspection, &calibration, &warranty, &loanID, &borrowerID, &borrowerName, &due, &out, &e.Missing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
@@ -175,6 +186,13 @@ func (s *Store) ListEquipment(ctx context.Context, f EquipmentFilter) ([]Equipme
 	if !f.UpdatedSince.IsZero() {
 		q += " AND e.updated_at >= ?"
 		args = append(args, f.UpdatedSince.UTC().Format(time.RFC3339))
+	}
+	if f.Missing {
+		q += " AND " + missingExists
+	}
+	if f.Location != "" {
+		q += " AND e.location = ? COLLATE NOCASE"
+		args = append(args, strings.TrimSpace(f.Location))
 	}
 	if f.Limit > 0 {
 		if f.After != "" {

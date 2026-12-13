@@ -3,7 +3,7 @@
 <div class="page-head">
 <div>
 <h1>{{.L.T "nav.equipment"}}</h1>
-<p class="muted"><a href="/categories">{{.L.T "nav.categories"}}</a></p>
+<p class="muted"><a href="/categories">{{.L.T "nav.categories"}}</a> · <a href="/inventory">{{.L.T "nav.inventory"}}</a></p>
 </div>
 <div class="actions">
 {{if .CanManageEquipment}}<a href="/equipment/new" role="button">{{.L.T "equipment.new"}}</a>{{end}}
@@ -11,7 +11,7 @@
 <a href="/export/equipment.csv{{with $d.Query}}?{{.}}{{end}}" role="button" class="secondary outline" download>{{.L.T "export.csv"}}</a>
 </div>
 </div>
-<form method="get" action="/equipment" class="filters" role="search" hx-get="/equipment" hx-target="#results" hx-trigger="input changed delay:300ms from:input[type=search], change from:select" hx-push-url="true">
+<form method="get" action="/equipment" class="filters with-check" role="search" hx-get="/equipment" hx-target="#results" hx-trigger="input changed delay:300ms from:input[type=search], change from:select, change from:input[type=checkbox]" hx-push-url="true">
 <input type="search" name="q" value="{{$d.Filter.Q}}" placeholder="{{.L.T "equipment.search"}}" aria-label="{{.L.T "equipment.search"}}" maxlength="200">
 <select name="category" aria-label="{{.L.T "field.category"}}">
 <option value="">{{.L.T "filter.all_categories"}}</option>
@@ -25,6 +25,7 @@
 <option value="">{{.L.T "filter.any_condition"}}</option>
 {{range conditions}}<option value="{{str .}}"{{if eq . $d.Filter.Condition}} selected{{end}}>{{$.L.Condition .}}</option>{{end}}
 </select>
+<label class="check"><input type="checkbox" name="missing" value="1"{{if $d.Filter.Missing}} checked{{end}}> {{.L.T "filter.missing"}}</label>
 <button type="submit" class="secondary">{{.L.T "filter.apply"}}</button>
 </form>
 {{block "results" .}}

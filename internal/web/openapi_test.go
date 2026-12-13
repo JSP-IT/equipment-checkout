@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -332,4 +333,23 @@ func TestAPIAnswersMatchTheOpenAPISchemas(t *testing.T) {
 	r := e.apiToken(store.AccessRead)
 	resp, body = r.call(http.MethodPost, "/api/v1/borrowers", map[string]any{"name": "No"})
 	check("/borrowers", "post", "403", resp, body)
+
+	resp, body = r.call(http.MethodGet, "/api/v1/inventory/items?limit=3", nil)
+	check("/inventory/items", "get", "200", resp, body)
+	resp, body = w.call(http.MethodPost, "/api/v1/inventory/counts", map[string]any{"countedAt": testNow.Add(-time.Hour).Format(time.RFC3339),
+		"location": "Storage room", "app": "stock-counter", "found": []string{item.ID}, "missing": []string{created.ID}, "unknown": []string{"OAS-X"}},
+		"Idempotency-Key", "oas-count")
+	check("/inventory/counts", "post", "201", resp, body)
+	var count struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal(body, &count)
+	resp, body = w.call(http.MethodPost, "/api/v1/inventory/counts", map[string]any{"found": []string{"not-an-id"}})
+	check("/inventory/counts", "post", "422", resp, body)
+	resp, body = r.call(http.MethodPost, "/api/v1/inventory/counts", map[string]any{"found": []string{item.ID}})
+	check("/inventory/counts", "post", "403", resp, body)
+	resp, body = r.call(http.MethodGet, "/api/v1/inventory/counts/"+count.ID, nil)
+	check("/inventory/counts/{id}", "get", "200", resp, body)
+	resp, body = r.call(http.MethodGet, "/api/v1/inventory/counts/"+item.ID, nil)
+	check("/inventory/counts/{id}", "get", "404", resp, body)
 }

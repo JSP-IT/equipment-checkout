@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Equipment Checkout API",
-    "version": "1.2.0",
-    "summary": "Equipment, availability and loans of an equipment lending register.",
+    "version": "1.3.0",
+    "summary": "Equipment, availability, loans and inventory counts of an equipment lending register.",
     "description": "The versioned API of Equipment Checkout, for other systems such as an inventory or a resource booking app. It follows the JSP-IT interoperability standard 1.0.0. Records have stable UUIDs. Lists are paged in ID order: pass the nextCursor of a page as cursor to get the next one. Errors are RFC 9457 problem details with a stable error code (error) and a message in the language of Accept-Language (fi or en, English by default). Request fields the API does not know are ignored. Writes accept an Idempotency-Key header. Items carry their version as an ETag and accept If-Match. See docs/api.md for a guide.",
     "license": {
       "name": "MIT",
@@ -32,6 +32,10 @@
     {
       "name": "borrowers",
       "description": "People and groups who borrow. Needs lend access."
+    },
+    {
+      "name": "inventory",
+      "description": "Inventory counts, such as those made with Stock Counter by scanning the items' QR labels. Since 1.3.0."
     },
     {
       "name": "meta",
@@ -767,6 +771,163 @@
           "422": { "$ref": "#/components/responses/Unprocessable" }
         }
       }
+    },
+    "/inventory/items": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
+      "get": {
+        "tags": ["inventory"],
+        "operationId": "listInventoryItems",
+        "summary": "List the items to count",
+        "description": "The items that are not retired, in ID order, with the codes that identify them when scanned: the address in the item's QR label and its asset tag. A scanned code matches an item when it equals one of its codes (the asset tag without regard to case), or when it is an address that ends in /equipment/{id}, so that labels printed under another address of the register match too. onLoan tells which items are expected to be away; missing tells which are marked missing already. Needs read access.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" },
+          { "$ref": "#/components/parameters/After" },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Only the items in this location: an exact match, without regard to the case of the letters A to Z.",
+            "schema": { "type": "string", "maxLength": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of items to count.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InventoryItemPage" },
+                "examples": {
+                  "page": {
+                    "summary": "The last page of a storage room",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11",
+                          "assetTag": "LAP-0042",
+                          "name": "Laptop, 14 inch",
+                          "category": { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Laptops" },
+                          "location": "Office, cabinet 2",
+                          "status": "active",
+                          "availability": "on_loan",
+                          "onLoan": true,
+                          "dueDate": "2026-12-18",
+                          "missing": false,
+                          "codes": ["https://lending.example.com/equipment/3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "LAP-0042"]
+                        },
+                        {
+                          "id": "6b5a4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+                          "assetTag": "LAP-0043",
+                          "name": "Laptop, 14 inch",
+                          "category": null,
+                          "location": "Office, cabinet 2",
+                          "status": "active",
+                          "availability": "available",
+                          "onLoan": false,
+                          "dueDate": null,
+                          "missing": true,
+                          "codes": ["https://lending.example.com/equipment/6b5a4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", "LAP-0043"]
+                        }
+                      ],
+                      "nextCursor": null,
+                      "nextAfter": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/inventory/counts": {
+      "parameters": [
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
+      "post": {
+        "tags": ["inventory"],
+        "operationId": "recordInventoryCount",
+        "summary": "Record an inventory count",
+        "description": "Records the result of a count: the IDs of the items found, missing and on loan, and the scanned codes that matched no item. Each missing item is marked missing with a missing report linked to the count, unless it is marked missing already; a missing item that is on loan by now is recorded as on loan and not marked. The items found have their missing reports resolved. An ID of no item is kept as an unknown code. Send an Idempotency-Key: the count is recorded once, also when it is sent again after the idempotent answer has expired. Needs lend access (a write token, or a person with the user or admin role).",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "description": "The count.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/InventoryCountInput" },
+              "examples": {
+                "storageRoom": {
+                  "summary": "A count of one location",
+                  "value": {
+                    "countedAt": "2026-12-12T14:05:00Z",
+                    "counter": "Sample Counter",
+                    "location": "Office, cabinet 2",
+                    "app": "stock-counter",
+                    "found": ["8f7e6d5c-4b3a-4c2d-9e1f-0a9b8c7d6e5f"],
+                    "missing": ["6b5a4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d"],
+                    "onLoan": ["3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11"],
+                    "unknown": ["6417700050015"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The recorded count.",
+            "headers": {
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InventoryCount" },
+                "examples": {
+                  "count": { "$ref": "#/components/examples/InventoryCount" }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      }
+    },
+    "/inventory/counts/{id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Id" },
+        { "$ref": "#/components/parameters/AcceptLanguage" }
+      ],
+      "get": {
+        "tags": ["inventory"],
+        "operationId": "getInventoryCount",
+        "summary": "Get an inventory count",
+        "description": "One recorded count with the result of each item. Needs read access.",
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InventoryCount" },
+                "examples": {
+                  "count": { "$ref": "#/components/examples/InventoryCount" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
     }
   },
   "webhooks": {
@@ -861,7 +1022,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API token made by an administrator under Settings, API tokens (eqc_…): a read token reads equipment and loans; a write token may also lend and change the register. With single sign-on on, a person's access token works too: the user role lends, the admin role also changes the register."
+        "description": "An API token made by an administrator under Settings, API tokens (eqc_…): a read token reads equipment, loans and inventory counts; a write token may also lend, record inventory counts and change the register. With single sign-on on, a person's access token works too, also one issued to another client such as Stock Counter when its audience includes the register: the user role lends and records counts, the admin role also changes the register."
       }
     },
     "parameters": {
@@ -1244,6 +1405,28 @@
           "returnCondition": null,
           "externalRef": "BOOK-77"
         }
+      },
+      "InventoryCount": {
+        "summary": "A recorded count",
+        "description": "A count of one location: one item found, one on loan and one not found, which the count marked missing; one scanned code matched no item.",
+        "value": {
+          "id": "4d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b0a",
+          "countedAt": "2026-12-12T14:05:00Z",
+          "counter": "Sample Counter",
+          "location": "Office, cabinet 2",
+          "note": "",
+          "app": "stock-counter",
+          "recordedBy": "Sample Counter",
+          "createdAt": "2026-12-12T14:06:10Z",
+          "url": "https://lending.example.com/inventory/4d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b0a",
+          "totals": { "found": 1, "missing": 1, "onLoan": 1, "unknown": 1, "markedMissing": 1 },
+          "items": [
+            { "id": "6b5a4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", "assetTag": "LAP-0043", "name": "Laptop, 14 inch", "result": "missing", "markedMissing": true },
+            { "id": "3f6c1d2e-8b4a-4c9e-9f1a-2b7d5e8c0a11", "assetTag": "LAP-0042", "name": "Laptop, 14 inch", "result": "on_loan", "markedMissing": false },
+            { "id": "8f7e6d5c-4b3a-4c2d-9e1f-0a9b8c7d6e5f", "assetTag": "CAM-0007", "name": "Camera", "result": "found", "markedMissing": false }
+          ],
+          "unknown": ["6417700050015"]
+        }
       }
     },
     "schemas": {
@@ -1406,6 +1589,109 @@
           },
           "nextCursor": { "$ref": "#/components/schemas/NextCursor" },
           "nextAfter": { "$ref": "#/components/schemas/NextAfter" }
+        }
+      },
+      "InventoryItem": {
+        "type": "object",
+        "description": "An item to count.",
+        "required": ["id", "assetTag", "name", "category", "location", "status", "availability", "onLoan", "dueDate", "missing", "codes"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "assetTag": { "type": "string" },
+          "name": { "type": "string" },
+          "category": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/CategoryRef" },
+              { "type": "null" }
+            ]
+          },
+          "location": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/ItemStatus" },
+          "availability": { "$ref": "#/components/schemas/Availability" },
+          "onLoan": { "type": "boolean", "description": "The item is on loan: it is expected to be away." },
+          "dueDate": { "type": ["string", "null"], "format": "date", "description": "The open loan's due date." },
+          "missing": { "type": "boolean", "description": "The item is marked missing: a count did not find it, or it was reported missing." },
+          "codes": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The codes that identify the item when scanned: the address in its QR label, then its asset tag.",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "InventoryItemPage": {
+        "type": "object",
+        "description": "Items to count in ID order, a page at a time.",
+        "required": ["items", "nextCursor", "nextAfter"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/InventoryItem" }
+          },
+          "nextCursor": { "$ref": "#/components/schemas/NextCursor" },
+          "nextAfter": { "$ref": "#/components/schemas/NextAfter" }
+        }
+      },
+      "InventoryCountInput": {
+        "type": "object",
+        "description": "A count to record. At least one item or code is needed, and an item may be in one list only; there may be 20000 items and 1000 unknown codes at most. Other fields are ignored.",
+        "properties": {
+          "countedAt": { "type": "string", "format": "date-time", "description": "When the count was made; now by default. Not more than an hour ahead." },
+          "counter": { "type": "string", "maxLength": 200, "description": "Who counted; by default the caller (the person, or the API token as API: <name>)." },
+          "location": { "type": "string", "maxLength": 200, "description": "The location the count covered; empty for all locations." },
+          "note": { "type": "string", "maxLength": 1000 },
+          "app": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$", "description": "The app the count was made with, such as stock-counter." },
+          "found": { "type": "array", "maxItems": 20000, "description": "The IDs of the items found.", "items": { "type": "string", "format": "uuid" } },
+          "missing": { "type": "array", "maxItems": 20000, "description": "The IDs of the items looked for and not found.", "items": { "type": "string", "format": "uuid" } },
+          "onLoan": { "type": "array", "maxItems": 20000, "description": "The IDs of the items not found that are on loan: expected to be away.", "items": { "type": "string", "format": "uuid" } },
+          "unknown": { "type": "array", "maxItems": 1000, "description": "Scanned codes that matched no item.", "items": { "type": "string", "minLength": 1, "maxLength": 500 } }
+        }
+      },
+      "InventoryCount": {
+        "type": "object",
+        "description": "A recorded inventory count. The items keep the asset tag and name they had when counted.",
+        "required": ["id", "countedAt", "counter", "location", "note", "app", "recordedBy", "createdAt", "url", "totals", "items", "unknown"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "countedAt": { "type": "string", "format": "date-time" },
+          "counter": { "type": "string" },
+          "location": { "type": "string", "description": "Empty for all locations." },
+          "note": { "type": "string" },
+          "app": { "type": "string", "description": "The app the count was made with; empty when not told." },
+          "recordedBy": { "type": "string", "description": "Who sent the count: the person, or the API token as API: <name>." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "url": { "type": "string", "format": "uri", "description": "The count's page in the register." },
+          "totals": {
+            "type": "object",
+            "required": ["found", "missing", "onLoan", "unknown", "markedMissing"],
+            "properties": {
+              "found": { "type": "integer", "minimum": 0 },
+              "missing": { "type": "integer", "minimum": 0 },
+              "onLoan": { "type": "integer", "minimum": 0 },
+              "unknown": { "type": "integer", "minimum": 0 },
+              "markedMissing": { "type": "integer", "minimum": 0, "description": "The missing items this count marked missing; the others were marked already or are retired." }
+            }
+          },
+          "items": {
+            "type": "array",
+            "description": "The result of each item: missing first, then on loan, then found, by asset tag.",
+            "items": {
+              "type": "object",
+              "required": ["id", "assetTag", "name", "result", "markedMissing"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "assetTag": { "type": "string" },
+                "name": { "type": "string" },
+                "result": { "type": "string", "enum": ["found", "missing", "on_loan"] },
+                "markedMissing": { "type": "boolean" }
+              }
+            }
+          },
+          "unknown": {
+            "type": "array",
+            "description": "The scanned codes that matched no item.",
+            "items": { "type": "string" }
+          }
         }
       },
       "NextCursor": {

@@ -36,7 +36,7 @@ type access int
 
 const (
 	accessRead   access = iota // read equipment, categories, availability and loans
-	accessLend                 // also check out, return and extend loans, and read and add borrowers
+	accessLend                 // also check out, return and extend loans, read and add borrowers, and record inventory counts
 	accessManage               // also add, change and delete equipment
 )
 
@@ -133,6 +133,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/loans/{id}", s.api(accessRead, s.apiGetLoan))
 	mux.Handle("POST /api/v1/loans/{id}/return", s.api(accessLend, s.apiReturn))
 	mux.Handle("POST /api/v1/loans/{id}/extend", s.api(accessLend, s.apiExtend))
+	mux.Handle("GET /api/v1/inventory/items", s.api(accessRead, s.apiInventoryItems))
+	mux.Handle("POST /api/v1/inventory/counts", s.api(accessLend, s.apiRecordCount))
+	mux.Handle("GET /api/v1/inventory/counts/{id}", s.api(accessRead, s.apiGetCount))
 	mux.Handle("/api/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, apiProblem(http.StatusNotFound, "not_found", "no such API endpoint"))
 	}))
@@ -462,6 +465,7 @@ func (s *Server) apiListEquipment(r *http.Request, _ principal) (int, any) {
 	}
 	q := r.URL.Query()
 	f := equipmentFilter(q)
+	f.Missing = false // the pages' filter; the API lists the items to count at /api/v1/inventory/items
 	f.IncludeRetired, f.After, f.Limit, f.ExternalRef = true, after, limit+1, strings.TrimSpace(q.Get("externalRef"))
 	if c := q.Get("categoryId"); c != "" {
 		if !store.ValidID(c) {

@@ -219,7 +219,7 @@ func (c *client) upload(path string, fields map[string]string, file string) (*ht
 	return c.do(req)
 }
 
-var leftoverKey = regexp.MustCompile(`>\s*(nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|lang|login|common|export|step|col|audit|demo|sso|mail|problem|care)\.[a-z_.]+\s*<`)
+var leftoverKey = regexp.MustCompile(`>\s*(nav|field|equipment|loan|borrower|category|labels|import|tokens|webhooks|user|account|settings|state|availability|condition|itemstatus|role|error|notice|filter|dashboard|delivery|lang|login|common|export|step|col|audit|demo|sso|mail|problem|care|inventory|missing)\.[a-z_.]+\s*<`)
 
 func checkPage(t *testing.T, path, body string) {
 	t.Helper()
@@ -248,8 +248,17 @@ func TestEveryPageRendersInBothLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	level, err := e.st.EquipmentByTag(ctx, "DEMO-TL-02") // marked missing by the demo inventory count
+	if err != nil || !level.Missing {
+		t.Fatalf("laser level: %v %+v", err, level)
+	}
+	counts, err := e.st.InventoryCounts(ctx, 10)
+	if err != nil || len(counts) != 1 {
+		t.Fatalf("demo inventory counts: %v %d", err, len(counts))
+	}
 	pages := []string{"/", "/equipment", "/equipment?availability=on_loan", "/equipment?q=camera", "/equipment?retired=1",
-		"/equipment/" + tablet.ID, "/equipment/" + mics.ID,
+		"/equipment/" + tablet.ID, "/equipment/" + mics.ID, "/equipment/" + level.ID, "/equipment?missing=1",
+		"/inventory", "/inventory/" + counts[0].ID, "/audit?entity=inventory",
 		"/equipment/new", "/equipment/" + e.available, "/equipment/" + e.onLoan, "/equipment/" + e.onLoan + "/edit",
 		"/loans", "/loans?state=overdue", "/loans?state=returned", "/loans/" + e.overdue,
 		"/borrowers", "/borrowers/new", "/borrowers/" + e.borrower, "/borrowers/" + e.borrower + "/edit",

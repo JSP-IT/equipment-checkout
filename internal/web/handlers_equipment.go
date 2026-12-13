@@ -24,7 +24,9 @@ type dashboardData struct {
 	Loaned       map[string]store.Loan // the loans of the activity entries
 	Total        int
 	NoEmail      bool
-	Service      []serviceRow // care dates that have passed or come within domain.ServiceSoonDays
+	Service      []serviceRow    // care dates that have passed or come within domain.ServiceSoonDays
+	Missing      []store.Problem // the open missing reports, the latest first, at most 20
+	MissingCount int             // the items marked missing
 }
 
 // serviceRow is a care date of an item.
@@ -80,8 +82,22 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, req *request)
 		s.serverError(w, r, err)
 		return
 	}
+	missing, err := s.store.OpenMissing(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	missingCount, err := s.store.MissingCount(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if len(missing) > 20 {
+		missing = missing[:20]
+	}
 	d := dashboardData{Availability: map[string]int{}, Loans: map[string]int{}, Overdue: overdue, DueSoon: soon, Loaned: map[string]store.Loan{},
-		NoEmail: s.mailer == nil, Service: serviceRows(care, today, today.AddDays(domain.ServiceSoonDays), 20)}
+		NoEmail: s.mailer == nil, Service: serviceRows(care, today, today.AddDays(domain.ServiceSoonDays), 20), Missing: missing,
+		MissingCount: missingCount}
 	for a, n := range avail {
 		d.Availability[string(a)] = n
 		d.Total += n
@@ -144,7 +160,7 @@ type equipmentListData struct {
 
 func equipmentFilter(q url.Values) store.EquipmentFilter {
 	f := store.EquipmentFilter{Q: strings.TrimSpace(q.Get("q")), CategoryID: q.Get("category"),
-		Availability: domain.Availability(q.Get("availability")), Condition: domain.Condition(q.Get("condition"))}
+		Availability: domain.Availability(q.Get("availability")), Condition: domain.Condition(q.Get("condition")), Missing: q.Get("missing") == "1"}
 	if len(f.Q) > 200 {
 		f.Q = f.Q[:200]
 	}
@@ -170,6 +186,9 @@ func filterQuery(f store.EquipmentFilter) string {
 		if val != "" {
 			v.Set(k, val)
 		}
+	}
+	if f.Missing {
+		v.Set("missing", "1")
 	}
 	return v.Encode()
 }

@@ -222,6 +222,58 @@ func validateSuiteImport(users []store.SuiteUser, data *store.SuiteData) error {
 		equipment[e.ID], tags[asciiLower(e.AssetTag)] = true, true
 	}
 
+	counts := map[string]bool{}
+	for i, c := range data.InventoryCounts {
+		at := fmt.Sprintf("data.inventoryCounts[%d]", i)
+		if err := id(at, c.ID, counts); err != nil {
+			return err
+		}
+		if c.SourceApp != "" && !sourceAppPattern.MatchString(c.SourceApp) {
+			return fmt.Errorf("%s.sourceApp: lower-case letters, digits and -, at most 40", at)
+		}
+		if len(c.UnknownCodes) > store.MaxUnknownCodes {
+			return fmt.Errorf("%s.unknownCodes: at most %d", at, store.MaxUnknownCodes)
+		}
+		if len(c.Items) > store.MaxCountItems {
+			return fmt.Errorf("%s.items: at most %d", at, store.MaxCountItems)
+		}
+		for _, err := range []error{
+			timestamp(at+".countedAt", c.CountedAt), timestamp(at+".createdAt", c.CreatedAt),
+			short(at+".counter", c.Counter, domain.MaxName), short(at+".location", c.Location, domain.MaxShort),
+			long(at+".note", c.Note, domain.MaxProblemNote), short(at+".createdActor", c.CreatedActor, domain.MaxName),
+			userRef(at+".createdBy", c.CreatedBy),
+		} {
+			if err != nil {
+				return err
+			}
+		}
+		for j, code := range c.UnknownCodes {
+			if code == "" {
+				return fmt.Errorf("%s.unknownCodes[%d]: not empty", at, j)
+			}
+			if err := short(fmt.Sprintf("%s.unknownCodes[%d]", at, j), code, store.MaxUnknownCode); err != nil {
+				return err
+			}
+		}
+		lines := map[string]bool{}
+		for j, it := range c.Items {
+			lat := fmt.Sprintf("%s.items[%d]", at, j)
+			switch {
+			case !store.ValidID(it.EquipmentID):
+				return fmt.Errorf("%s.equipmentId: must be a UUID in lower case", lat)
+			case lines[it.EquipmentID]:
+				return fmt.Errorf("%s.equipmentId: the same item twice", lat)
+			case it.Result != string(store.InventoryFound) && it.Result != string(store.InventoryMissing) && it.Result != string(store.InventoryOnLoan):
+				return fmt.Errorf("%s.result: found, missing or on_loan", lat)
+			}
+			if err := cmp.Or(short(lat+".assetTag", it.AssetTag, domain.MaxAssetTag), short(lat+".name", it.Name, domain.MaxName)); err != nil {
+				return err
+			}
+			lines[it.EquipmentID] = true
+		}
+		counts[c.ID] = true
+	}
+
 	problems := map[string]bool{}
 	problemKeys := map[string]bool{}
 	for i, p := range data.Problems {
@@ -233,6 +285,8 @@ func validateSuiteImport(users []store.SuiteUser, data *store.SuiteData) error {
 		switch {
 		case !equipment[p.EquipmentID]:
 			return fmt.Errorf("%s.equipmentId: unknown item %q", at, p.EquipmentID)
+		case p.CountID != nil && !counts[*p.CountID]:
+			return fmt.Errorf("%s.countId: unknown inventory count %q", at, *p.CountID)
 		case !domain.ProblemKind(p.Kind).Valid():
 			return fmt.Errorf("%s.kind: broken or missing", at)
 		case p.SourceApp != "" && !sourceAppPattern.MatchString(p.SourceApp):
