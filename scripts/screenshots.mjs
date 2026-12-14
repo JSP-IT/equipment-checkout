@@ -53,7 +53,15 @@ async function session(base, label, viewport = { width: 1280, height: 860 }, sch
 async function shot({ page, base }, path, name, options = {}) {
   await page.goto(`${base}${path}`);
   await page.waitForTimeout(300);
-  await page.screenshot({ path: out + name, fullPage: options.fullPage ?? false });
+  let clip;
+  if (options.crop) {
+    // Short pages: cut the empty space below the content, keeping a bottom margin as wide as the top one.
+    const bottom = await page.evaluate(() =>
+      Math.max(...[...document.body.querySelectorAll('*')].map((e) => e.getBoundingClientRect().bottom)));
+    const { width, height } = page.viewportSize();
+    clip = { x: 0, y: 0, width, height: Math.min(Math.ceil(bottom) + 32, height) };
+  }
+  await page.screenshot({ path: out + name, fullPage: options.fullPage ?? false, clip });
   console.log('saved', name);
 }
 
@@ -87,7 +95,7 @@ async function readmeShots(base, lang) {
   await shot(s, projector, `${dir}equipment-item.png`, { fullPage: true });
   await shot(s, '/loans', `${dir}loans.png`, { fullPage: true });
   await shot(s, overdue, `${dir}loan.png`, { fullPage: true });
-  await shot(s, '/labels?q=DEMO-AV', `${dir}labels.png`);
+  await shot(s, '/labels?q=DEMO-AV', `${dir}labels.png`, { crop: true });
   await shot(s, '/settings', `${dir}settings.png`, { fullPage: true });
   await shot(s, '/inventory', `${dir}inventory.png`);
   await shot(s, count, `${dir}inventory-count.png`, { fullPage: true });
