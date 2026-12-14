@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- The overview's "Latest checkouts and returns" is in the order the checkouts and returns happened, the latest
+  first (the return time for a return, the checkout time for a checkout). It was in the order they were recorded,
+  so a return could come after an earlier checkout, as in the example data.
+
 ## [0.5.1] - 2026-12-13
 
 ### Fixed

@@ -106,7 +106,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, req *request)
 		d.Loans[string(st)] = n
 	}
 	for _, action := range []string{store.AuditLoanCheckedOut, store.AuditLoanReturned} {
-		events, err := s.store.AuditEvents(ctx, store.AuditFilter{Action: action, Limit: 8})
+		events, err := s.store.AuditEvents(ctx, store.AuditFilter{Action: action, Limit: 8, ByTime: true})
 		if err != nil {
 			s.serverError(w, r, err)
 			return
