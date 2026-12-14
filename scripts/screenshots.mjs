@@ -10,6 +10,9 @@
 //   node scripts/screenshots.mjs
 // --playwright-dir and --axe-dir may name other folders that have node_modules/playwright-core and
 // node_modules/axe-core. Uses the locally installed Microsoft Edge (set BROWSER_CHANNEL=chrome for Google Chrome).
+// The demo data is written in the instance's language; start both instances the same day so that they show the
+// same records and dates. The Finnish instance also gives a Finnish version of every English screenshot, saved in
+// docs/screenshots/fi/ with the same file name (same views, sizes and themes).
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,7 +33,7 @@ const axePath = requireFrom(option('axe-dir', 'AXE_DIR')).resolve('axe-core/axe.
 const en = option('en', 'EN_URL') ?? 'http://127.0.0.1:3314';
 const fi = option('fi', 'FI_URL') ?? 'http://127.0.0.1:3315';
 const out = fileURLToPath(new URL('../docs/screenshots/', import.meta.url));
-await mkdir(out, { recursive: true });
+await mkdir(`${out}fi/`, { recursive: true });
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 const problems = [];
@@ -74,32 +77,39 @@ async function records(s) {
   };
 }
 
-const e = await session(en, 'en');
-const { camera, projector, overdue, missing, count } = await records(e);
-await shot(e, '/', 'dashboard.png', { fullPage: true });
-await shot(e, '/equipment', 'equipment.png', { fullPage: true });
-await shot(e, projector, 'equipment-item.png', { fullPage: true });
-await shot(e, '/loans', 'loans.png', { fullPage: true });
-await shot(e, overdue, 'loan.png', { fullPage: true });
-await shot(e, '/labels?q=DEMO-AV', 'labels.png');
-await shot(e, '/settings', 'settings.png', { fullPage: true });
-await shot(e, '/inventory', 'inventory.png');
-await shot(e, count, 'inventory-count.png', { fullPage: true });
-await shot(e, missing, 'equipment-missing.png', { fullPage: true });
+// The README screenshots of one instance: English in docs/screenshots/, Finnish in docs/screenshots/fi/.
+async function readmeShots(base, lang) {
+  const dir = lang === 'fi' ? 'fi/' : '';
+  const s = await session(base, lang);
+  const { camera, projector, overdue, missing, count } = await records(s);
+  await shot(s, '/', `${dir}dashboard.png`, { fullPage: true });
+  await shot(s, '/equipment', `${dir}equipment.png`, { fullPage: true });
+  await shot(s, projector, `${dir}equipment-item.png`, { fullPage: true });
+  await shot(s, '/loans', `${dir}loans.png`, { fullPage: true });
+  await shot(s, overdue, `${dir}loan.png`, { fullPage: true });
+  await shot(s, '/labels?q=DEMO-AV', `${dir}labels.png`);
+  await shot(s, '/settings', `${dir}settings.png`, { fullPage: true });
+  await shot(s, '/inventory', `${dir}inventory.png`);
+  await shot(s, count, `${dir}inventory-count.png`, { fullPage: true });
+  await shot(s, missing, `${dir}equipment-missing.png`, { fullPage: true });
+  if (lang === 'fi') {
+    await shot(s, '/', 'dashboard-fi.png', { fullPage: true });
+    await shot(s, '/loans?state=overdue', 'loans-fi.png');
+  }
 
-const f = await session(fi, 'fi');
-await shot(f, '/', 'dashboard-fi.png', { fullPage: true });
-await shot(f, '/loans?state=overdue', 'loans-fi.png');
+  const dark = await session(base, `${lang}-dark`, { width: 1280, height: 860 }, 'dark');
+  await shot(dark, '/', `${dir}dashboard-dark.png`, { fullPage: true });
+  await shot(dark, camera, `${dir}equipment-item-dark.png`);
+  await shot(dark, '/inventory', `${dir}inventory-dark.png`);
+  await shot(dark, count, `${dir}inventory-count-dark.png`);
+  await shot(dark, missing, `${dir}equipment-missing-dark.png`);
 
-const dark = await session(en, 'en-dark', { width: 1280, height: 860 }, 'dark');
-await shot(dark, '/', 'dashboard-dark.png', { fullPage: true });
-await shot(dark, camera, 'equipment-item-dark.png');
-await shot(dark, '/inventory', 'inventory-dark.png');
-await shot(dark, count, 'inventory-count-dark.png');
-await shot(dark, missing, 'equipment-missing-dark.png');
+  const phone = await session(base, `${lang}-phone`, { width: 390, height: 844 });
+  await shot(phone, '/loans?state=overdue', `${dir}mobile.png`);
+}
 
-const phone = await session(en, 'phone', { width: 390, height: 844 });
-await shot(phone, '/loans?state=overdue', 'mobile.png');
+await readmeShots(en, 'en');
+await readmeShots(fi, 'fi');
 
 // Colour contrast in both themes. axe-core is injected, so these sessions bypass the Content Security Policy.
 for (const scheme of ['light', 'dark']) {

@@ -57,7 +57,8 @@ go run ./scripts/checklicenses      # after dependency changes: go run ./scripts
   `scripts/checklicenses` runs in CI and keeps `THIRD_PARTY_LICENSES.txt` up to date.
 - **Database changes:** add a new numbered file to `internal/store/migrations`; never edit a released migration.
 - **Screenshots:** `scripts/screenshots.mjs` takes them from two demo containers and checks the colour contrast of
-  the main pages in the light and dark themes with axe-core.
+  the main pages in the light and dark themes with axe-core. The Finnish container also gives a Finnish version of
+  every English screenshot in `docs/screenshots/fi/`, with the same file name.
 - Update [CHANGELOG.md](CHANGELOG.md) under *Unreleased*.
 
 ## Releases

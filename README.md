@@ -581,7 +581,8 @@ docker build -t equipment-checkout:local .
 ```
 
 `scripts/screenshots.mjs` takes the screenshots from two demo containers and checks the colour contrast of the main
-pages in the light and dark themes with axe-core. See [CONTRIBUTING.md](CONTRIBUTING.md).
+pages in the light and dark themes with axe-core. The Finnish container also gives a Finnish version of every English
+screenshot in `docs/screenshots/fi/`, with the same file name. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
