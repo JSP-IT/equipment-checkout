@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
 ### Fixed
 
 - The suite's example data (`POST /api/suite/demo`) is now the same in English and Finnish, with the same number of
@@ -16,6 +18,10 @@ All notable changes to this project are documented in this file. The format is b
 - The overview's "Latest checkouts and returns" is in the order the checkouts and returns happened, the latest
   first (the return time for a return, the checkout time for a checkout). It was in the order they were recorded,
   so a return could come after an earlier checkout, as in the example data.
+
+### Changed
+
+- The README screenshots now also come in Finnish (`docs/screenshots/fi/`), taken by the same script run.
 
 ## [0.5.1] - 2026-12-13
 
@@ -222,7 +228,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.3.0...v0.4.0
