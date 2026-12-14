@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- The suite's example data (`POST /api/suite/demo`) is now the same in English and Finnish, with the same number of
+  records. It used the register's default categories only when they were in the language of the example data, and
+  otherwise added five categories of its own in the other language (49 records instead of 44 on a Finnish register
+  with English example data). It now uses the default categories in either language as they are, and adds a
+  category only when neither name exists. Removing the example data still removes only what it added.
+
 ## [0.5.1] - 2026-12-13
 
 ### Fixed
