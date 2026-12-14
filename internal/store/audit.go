@@ -96,6 +96,9 @@ type AuditFilter struct {
 	Action   string
 	Before   int64 // only entries with a smaller ID (for paging)
 	Limit    int
+	// ByTime orders the entries by the time of the event, not by when they were recorded: example data and
+	// imports record events of the past after later ones. Not for paging with Before.
+	ByTime bool
 }
 
 // AuditEvents lists audit entries, the latest first.
@@ -121,7 +124,11 @@ func (s *Store) AuditEvents(ctx context.Context, f AuditFilter) ([]AuditEvent, e
 	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 100
 	}
-	q += " ORDER BY id DESC LIMIT ?"
+	if f.ByTime {
+		q += " ORDER BY at DESC, id DESC LIMIT ?"
+	} else {
+		q += " ORDER BY id DESC LIMIT ?"
+	}
 	args = append(args, f.Limit)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {

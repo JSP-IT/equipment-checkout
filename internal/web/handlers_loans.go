@@ -224,7 +224,10 @@ func (s *Server) loanExtend(w http.ResponseWriter, r *http.Request, req *request
 	s.render(w, r, http.StatusUnprocessableEntity, "loan", p)
 }
 
-// sortAudit puts audit entries in order, the latest first.
+// sortAudit puts audit entries in order of the time of the event, the latest first; entries of the same moment
+// the one recorded last first.
 func sortAudit(events []store.AuditEvent) {
-	slices.SortFunc(events, func(a, b store.AuditEvent) int { return cmp.Compare(b.ID, a.ID) })
+	slices.SortFunc(events, func(a, b store.AuditEvent) int {
+		return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.ID, a.ID))
+	})
 }
