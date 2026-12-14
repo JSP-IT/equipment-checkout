@@ -198,8 +198,12 @@ func Data(lang string, now time.Time, loc *time.Location) store.DemoData {
 	}
 	var d store.DemoData
 	d.Users = staff
+	// The default categories may exist in the other language: the demo data uses them as they are.
 	for _, c := range categories {
-		d.Categories = append(d.Categories, store.Category{Name: pick(c.en, c.fi), Description: pick(c.enDesc, c.fiDesc), LoanDays: c.days})
+		d.Categories = append(d.Categories, store.DemoCategory{
+			Category:   store.Category{Name: pick(c.en, c.fi), Description: pick(c.enDesc, c.fiDesc), LoanDays: c.days},
+			OtherNames: []string{pick(c.fi, c.en)},
+		})
 	}
 	for _, it := range items {
 		d.Equipment = append(d.Equipment, store.DemoEquipment{Category: it.category, CreatedAt: at(it.ageDays, 9, 0),
