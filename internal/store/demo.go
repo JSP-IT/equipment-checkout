@@ -21,14 +21,22 @@ type DemoData struct {
 	// Users are made-up staff. They are stored inactive, without a password and without a single sign-on
 	// subject, so they cannot sign in.
 	Users []User
-	// Categories are those the equipment uses. An existing category with the same name is used as it is;
-	// otherwise the category is created and marked.
-	Categories []Category
+	// Categories are those the equipment uses. An existing category with the same name, or with one of its
+	// other names, is used as it is; otherwise the category is created and marked.
+	Categories []DemoCategory
 	Equipment  []DemoEquipment
 	Borrowers  []BorrowerInput
 	Loans      []DemoLoan
 	Problems   []DemoProblem
 	Counts     []DemoCount
+}
+
+// DemoCategory is a category of the demo data. OtherNames are its names in the other languages: the default
+// categories are created on first start in the register's language, and the demo data in another language uses
+// them too, so that it is the same data, with the same number of records, in every language.
+type DemoCategory struct {
+	Category
+	OtherNames []string
 }
 
 // DemoCount is an example inventory count. Its missing items are marked missing with a report linked to it.
@@ -156,12 +164,13 @@ func (s *Store) ReplaceDemo(ctx context.Context, data DemoData, caller Actor) (i
 		}
 		categories := make([]string, len(data.Categories))
 		for i, c := range data.Categories {
-			err := tx.QueryRowContext(ctx, "SELECT id FROM categories WHERE name = ?", strings.TrimSpace(c.Name)).Scan(&categories[i])
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
+			found, err := existingCategory(ctx, tx, append([]string{c.Name}, c.OtherNames...))
+			if err != nil {
 				return err
+			}
+			if found != "" {
+				categories[i] = found
+				continue
 			}
 			categories[i] = NewID()
 			days := any(nil)
@@ -294,4 +303,19 @@ func (s *Store) EquipmentCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM equipment WHERE demo = 0").Scan(&n)
 	return n, err
+}
+
+// existingCategory returns the ID of the first category that has one of names, or "" if there is none.
+func existingCategory(ctx context.Context, tx *sql.Tx, names []string) (string, error) {
+	for _, name := range names {
+		var id string
+		err := tx.QueryRowContext(ctx, "SELECT id FROM categories WHERE name = ?", strings.TrimSpace(name)).Scan(&id)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	return "", nil
 }
