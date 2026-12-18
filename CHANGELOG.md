@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-18
+
+### Changed
+
+- Updated golang.org/x/crypto to 0.61.0 (and golang.org/x/sys to 0.51.0 and golang.org/x/text to 0.45.0, which it
+  needs). No visible changes.
+
 ## [0.5.2] - 2026-12-14
 
 ### Fixed
@@ -228,7 +235,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.4.0...v0.5.0

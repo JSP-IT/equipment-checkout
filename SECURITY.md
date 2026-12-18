@@ -13,10 +13,11 @@ We aim to acknowledge reports within 5 business days and will agree on a fix and
 
 | Version | Supported |
 | --- | --- |
-| 0.4.x | Yes |
-| 0.3.x | No: upgrade to 0.4 |
-| 0.2.x | No: upgrade to 0.4 |
-| 0.1.x | No: upgrade to 0.4 |
+| 0.5.x | Yes |
+| 0.4.x | No: upgrade to 0.5 |
+| 0.3.x | No: upgrade to 0.5 |
+| 0.2.x | No: upgrade to 0.5 |
+| 0.1.x | No: upgrade to 0.5 |
 
 ## Scope
 
