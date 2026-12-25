@@ -6,9 +6,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-25
+
 ### Security
 
 - A sign-in link whose return address had a tab after the first slash could send the person to another site after signing in, because browsers leave the tab out. Return addresses with control characters now lead to the start page.
+
+### Changed
+
+- Updated golang.org/x/crypto to 0.62.0. No visible changes.
 
 ## [0.5.3] - 2026-12-18
 
@@ -239,7 +245,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.0...v0.5.1
