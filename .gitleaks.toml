@@ -1,0 +1,14 @@
+# Secret scanning configuration (gitleaks), used by .github/workflows/security.yml.
+# The default rules, with exceptions only for exact made-up values in the named files.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Webhook signature test vectors: the Standard Webhooks example key and counting bytes"
+condition = "AND"
+paths = ['''^internal/webhooks/testdata/webhook-signatures\.json$''']
+regexes = [
+  '''^MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw$''',
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=$''',
+  '''^ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=$''',
+]
