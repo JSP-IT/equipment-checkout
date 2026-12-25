@@ -246,7 +246,7 @@ func TestSSOOnlyGoesStraightToSignIn(t *testing.T) {
 	}
 
 	// An unsafe next falls back to the start page.
-	for _, next := range []string{"//evil.example", "https://evil.example", "/\\evil.example"} {
+	for _, next := range []string{"//evil.example", "https://evil.example", "/\\evil.example", "/\t/evil.example"} {
 		resp, _ := e.anonymous().get("/login?next=" + url.QueryEscape(next))
 		if got := ssoStart(t, resp); got != "/" {
 			t.Errorf("next %q became %q", next, got)
