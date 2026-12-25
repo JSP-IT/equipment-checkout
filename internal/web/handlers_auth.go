@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/i18n"
@@ -16,10 +17,11 @@ type loginData struct {
 	Next  string
 }
 
-// safeNext accepts only a local path as the place to go after signing in.
+// safeNext accepts only a local path as the place to go after signing in. Browsers leave tabs and line breaks out of an
+// address, so "/\t/host" would mean "//host": control characters are not accepted.
 func safeNext(next string) string {
 	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") ||
-		strings.ContainsAny(next, "\r\n") {
+		strings.ContainsFunc(next, unicode.IsControl) {
 		return "/"
 	}
 	return next

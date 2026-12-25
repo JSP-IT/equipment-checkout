@@ -306,7 +306,7 @@ func TestSignInRequiredAndNextIsLocal(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("HX-Redirect") == "" {
 		t.Errorf("htmx request without session: %d", resp.StatusCode)
 	}
-	for _, next := range []string{"//evil.example", "https://evil.example", "/\\evil.example"} {
+	for _, next := range []string{"//evil.example", "https://evil.example", "/\\evil.example", "/\t/evil.example"} {
 		resp := c.post("/login", url.Values{"email": {"admin@example.com"}, "password": {testPassword}, "next": {next}})
 		if loc := resp.Header.Get("Location"); loc != "/" {
 			t.Errorf("next %q: redirected to %q", next, loc)
