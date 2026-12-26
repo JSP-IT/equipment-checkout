@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 )
 
 // Message is a plain-text email.
@@ -78,6 +80,7 @@ func (c SMTPConfig) Validate() error {
 // SMTPMailer sends email through an SMTP server.
 type SMTPMailer struct {
 	Config SMTPConfig
+	Out    outbound.Gate // the connection to the server goes through it
 	Now    func() time.Time
 }
 
@@ -144,12 +147,11 @@ func (s *SMTPMailer) Send(ctx context.Context, m Message) error {
 	defer cancel()
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	tlsConfig := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
-	var conn net.Conn
+	var fromStart *tls.Config // nil: a plain connection, upgraded below with STARTTLS
 	if c.Security == SecurityTLS {
-		conn, err = (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+		fromStart = tlsConfig
 	}
+	conn, err := s.Out.Dial(ctx, addr, fromStart)
 	if err != nil {
 		return err
 	}

@@ -8,10 +8,11 @@
 <p>{{if $e.Active}}<span class="badge tone-good">{{.L.T "webhooks.on"}}</span>{{else}}<span class="badge tone-neutral">{{.L.T "webhooks.off"}}</span>{{end}}{{with $e.DisabledReason}} <span class="muted">{{.}}</span>{{end}}</p>
 </div>
 <div class="actions">
-<form method="post" action="/settings/webhooks/{{$e.ID}}/test" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary">{{.L.T "webhooks.send_test"}}</button></form>
+{{if not .Auth.Isolated}}<form method="post" action="/settings/webhooks/{{$e.ID}}/test" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary">{{.L.T "webhooks.send_test"}}</button></form>{{end}}
 <form method="post" action="/settings/webhooks/{{$e.ID}}/secret" class="inline" data-confirm="{{.L.T "webhooks.rotate_confirm"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">{{.L.T "webhooks.rotate"}}</button></form>
 </div>
 </div>
+{{if .Auth.Isolated}}<p class="flash flash-info">{{.L.T "isolated.webhooks"}}</p>{{end}}
 {{if $d.Secret}}
 <section class="panel" aria-labelledby="secret-title">
 <h2 id="secret-title">{{.L.T "webhooks.secret_title"}}</h2>

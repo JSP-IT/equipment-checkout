@@ -53,10 +53,12 @@ header injection in emails, formula injection in CSV exports, and denial of serv
   (`Secure` and `__Host-` prefixed when `COOKIE_SECURE=true`), ended after `SESSION_IDLE_HOURS` without activity and
   after `SESSION_MAX_DAYS` in any case. Changing a password, an administrator setting a new one or deactivating a
   user ends the user's other sessions.
+  A single sign-on session also ends when the provider sends a signed logout token for it
+  (`POST /auth/oidc/backchannel-logout`).
 - **CSRF:** every state-changing request needs the session's CSRF token (form field or `X-CSRF-Token` header for
   htmx), and requests with a foreign `Origin` or `Sec-Fetch-Site: cross-site` are refused. The versioned API and the
-  suite's demo data and import endpoints are the exception: they accept only a bearer token, never the session
-  cookie.
+  suite's demo data, import and equipment endpoints are the exception: they accept only a bearer token, never the
+  session cookie. So is the provider's sign-out, which needs a logout token that the provider has signed.
 - **Authorization:** checked on the server for every action, in one place (`internal/auth`). Standard users lend
   and keep borrower records; administrators also manage the equipment, remove borrowers, export personal data,
   import, read the audit trail and manage users, settings, webhooks and API tokens.
@@ -85,6 +87,10 @@ header injection in emails, formula injection in CSV exports, and denial of serv
   data goes and the loans stay. Demo data never sends email or events.
 - **Email:** STARTTLS is required in `starttls` mode, certificates are verified, and credentials are refused
   without encryption.
+- **Connections to other servers:** all go through one gate in the code (`internal/outbound`). With
+  `ISOLATED_MODE=true` it refuses every one of them before it is opened, webhooks included, and the log names the
+  ignored settings without their values. The mode does not weaken the sign-in: only `ADMIN_EMAIL` and `ADMIN_PASSWORD`
+  at the start can give an administrator a password, and only when no administrator has one.
 - **Container:** a distroless image without a shell or package manager, running as a non-root user.
 
 ## Operating it securely

@@ -20,6 +20,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/demo"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 	"github.com/JSP-IT/equipment-checkout/internal/webhooks"
 )
@@ -101,7 +102,7 @@ func newEnvWith(t *testing.T, configure func(*Config)) *env {
 	if e.available == "" || e.onLoan == "" {
 		t.Fatal("demo data lacks an available item or an item on loan")
 	}
-	cfg := Config{Location: time.UTC, DefaultLang: "en", Version: "test"}
+	cfg := Config{Location: time.UTC, DefaultLang: "en", Version: "test", Out: outbound.New(false)}
 	if configure != nil {
 		configure(&cfg)
 	}

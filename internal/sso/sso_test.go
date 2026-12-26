@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/sso/ssotest"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
@@ -32,7 +33,7 @@ func TestRole(t *testing.T) {
 
 func TestVerifyAccessToken(t *testing.T) {
 	p := ssotest.New(t)
-	c := New(Config{Issuer: p.URL + "/", ClientID: "app", ClientSecret: "s"}, nil)
+	c := New(Config{Issuer: p.URL + "/", ClientID: "app", ClientSecret: "s"}, outbound.New(false))
 	ctx := context.Background()
 	claims := ssotest.Person("sub-1", "a@example.com", "app", "viewer", "editor")
 	claims["email_verified"] = "true"
@@ -50,7 +51,7 @@ func TestVerifyAccessToken(t *testing.T) {
 		t.Error("a token without a subject was accepted")
 	}
 
-	down := New(Config{Issuer: "http://127.0.0.1:1", ClientID: "app"}, nil)
+	down := New(Config{Issuer: "http://127.0.0.1:1", ClientID: "app"}, outbound.New(false))
 	if _, err := down.VerifyAccessToken(ctx, "x"); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("unreachable provider: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestVerifyAccessToken(t *testing.T) {
 
 func TestRefresh(t *testing.T) {
 	p := ssotest.New(t)
-	c := New(Config{Issuer: p.URL, ClientID: "app", ClientSecret: "s", RedirectURL: "http://app.test/auth/oidc/callback"}, nil)
+	c := New(Config{Issuer: p.URL, ClientID: "app", ClientSecret: "s", RedirectURL: "http://app.test/auth/oidc/callback"}, outbound.New(false))
 	ctx := context.Background()
 	if _, err := c.Refresh(ctx, ""); err == nil {
 		t.Error("refresh without a refresh token")
@@ -81,7 +82,7 @@ func TestRefresh(t *testing.T) {
 	if err != nil || got.AccessToken != "access-2" || got.RefreshToken != "refresh-2" || got.Expiry.IsZero() {
 		t.Errorf("refresh: %+v %v", got, err)
 	}
-	down := New(Config{Issuer: "http://127.0.0.1:1", ClientID: "app"}, nil)
+	down := New(Config{Issuer: "http://127.0.0.1:1", ClientID: "app"}, outbound.New(false))
 	if _, err := down.Refresh(ctx, "refresh-1"); err == nil || errors.Is(err, ErrRefreshRefused) {
 		t.Errorf("unreachable provider: %v", err)
 	}

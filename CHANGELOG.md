@@ -6,6 +6,34 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Security
+
+- Signing out of JSP-IT Business Suite or another of its apps now also signs you out here, and an open page leads to the
+  sign-in. Before, the register stayed signed in for up to 7 days, also for the next person at a shared computer. The provider
+  must have the back-channel logout URL, which the suite sets. Sessions from before the update end as before.
+
+### Added
+
+- **Isolated mode.** `ISOLATED_MODE=true` stops every connection from the register to other servers: no emails,
+  webhooks, single sign-on or suite features, whatever the other settings say. Administrators see it on every page and
+  in *Settings*. Lending and the register's own API work as usual, and nothing piles up to be sent later. If nobody has a
+  password yet, `ADMIN_EMAIL` and `ADMIN_PASSWORD` give an administrator one at the start.
+- The example problem report of JSP-IT Business Suite can now lead to its handover in Handover Log, when the suite gives
+  the link.
+- The README tells in which operating modes the register works, and what it exchanges with each JSP-IT application, also
+  how the items and counts move between the register and Stock Counter.
+- **Only mine** in the suite dashboard's Today shows the loans you recorded and those lent to you.
+
+### Changed
+
+- The overdue number on the suite dashboard now also counts inspections and calibrations whose day has passed, and the
+  number due today also counts the inspections, calibrations and warranty ends of the day. They were in the dashboard's
+  Today but not in the numbers.
+- The suite dashboard's Today marks late loans, inspections and calibrations as late, and no longer shows a warranty that
+  has ended as overdue.
+- On narrow screens the menu opens from a **Menu** button, and no page scrolls sideways. The link back to
+  JSP-IT Business Suite is always first in the header, on a phone as *← Suite*.
+
 ## [0.5.5] - 2026-12-26
 
 ### Changed

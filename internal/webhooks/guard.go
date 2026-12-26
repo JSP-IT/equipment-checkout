@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 )
 
 // Protection of the deliveries against server-side request forgery: endpoint addresses are https only, and the
@@ -111,20 +113,24 @@ func (g Guard) control(network, address string, _ syscall.RawConn) error {
 }
 
 // Client returns the HTTP client of the deliveries: Timeout per attempt, connections only to allowed addresses,
-// no proxy, no redirects.
-func (g Guard) Client() *http.Client {
-	dialer := &net.Dialer{Timeout: Timeout, Control: g.control}
+// no proxy, no redirects. It connects through out.
+func (g Guard) Client(out outbound.Gate) *http.Client {
 	return &http.Client{
-		Timeout: Timeout,
-		Transport: &http.Transport{
-			Proxy:                 nil, // a proxy would hide where the request goes
-			DialContext:           dialer.DialContext,
-			ForceAttemptHTTP2:     true,
-			TLSHandshakeTimeout:   Timeout,
-			ResponseHeaderTimeout: Timeout,
-			MaxIdleConns:          10,
-			IdleConnTimeout:       90 * time.Second,
-		},
+		Timeout:       Timeout,
+		Transport:     out.Transport(g.transport()),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func (g Guard) transport() *http.Transport {
+	dialer := &net.Dialer{Timeout: Timeout, Control: g.control}
+	return &http.Transport{
+		Proxy:                 nil, // a proxy would hide where the request goes
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   Timeout,
+		ResponseHeaderTimeout: Timeout,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       90 * time.Second,
 	}
 }

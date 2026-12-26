@@ -104,14 +104,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
+// forgetTokens drops what the server keeps in memory for calls to other suite apps in an ended session.
+func (s *Server) forgetTokens(session string) {
+	if s.bar != nil {
+		s.bar.Forget(session)
+	}
+}
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	var idToken string
 	if sess, ok := sessionOf(r); ok {
 		idToken = sess.IDToken
 		s.store.DeleteSession(r.Context(), sess.TokenHash)
-		if s.bar != nil {
-			s.bar.Forget(sess.TokenHash)
-		}
+		s.forgetTokens(sess.TokenHash)
 	}
 	s.setSessionCookie(w, "", -1)
 	// A single sign-on session also ends at the provider, which then returns to the start page.

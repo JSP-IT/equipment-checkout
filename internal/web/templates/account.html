@@ -25,7 +25,7 @@
 <button type="submit">{{.L.T "account.change_password"}}</button>
 </form>
 </section>
-{{else if .User.SingleSignOn}}
+{{else if and .User.SingleSignOn (not .Auth.Isolated)}}
 <section>
 <h2>{{.L.T "account.sign_in"}}</h2>
 <p>{{.L.T "account.sso_note"}}</p>

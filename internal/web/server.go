@@ -20,6 +20,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/i18n"
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/reminders"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -43,6 +44,10 @@ type Config struct {
 	DefaultLang  string
 	BaseURL      string
 	Version      string
+
+	// Out is the way of every connection to another server. When it is closed (ISOLATED_MODE), the pages say so to the
+	// administrators.
+	Out outbound.Gate
 
 	// SSO is the single sign-on client, or nil when single sign-on is off.
 	SSO *sso.Client
@@ -125,7 +130,7 @@ func newSuiteBar(cfg Config) *suitebar.Client {
 		return suitebar.Tokens{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: t.Expiry}, nil
 	}
 	return &suitebar.Client{PublicURL: strings.TrimRight(cfg.SuiteURL, "/"), InternalURL: strings.TrimRight(internal, "/"),
-		Timeout: 3 * time.Second, CacheFor: time.Minute,
+		Timeout: 3 * time.Second, CacheFor: time.Minute, Out: cfg.Out,
 		Tokens: &suitebar.TokenStore{Refresh: refresh, MaxAge: cfg.SessionMax}}
 }
 
@@ -152,12 +157,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /language", s.setLanguage)
 	mux.HandleFunc("GET /auth/oidc/login", s.ssoLogin)
 	mux.HandleFunc("GET /auth/oidc/callback", s.ssoCallback)
+	mux.HandleFunc("POST /auth/oidc/backchannel-logout", s.backchannelLogout)
 	mux.HandleFunc("GET /api/suite/summary", s.suiteSummary)
 	mux.HandleFunc("GET /api/suite/feed", s.suiteFeed)
 	mux.HandleFunc("GET /api/suite/agenda", s.suiteAgenda)
 	mux.HandleFunc("GET /api/suite/demo", s.suiteDemo)
 	mux.HandleFunc("POST /api/suite/demo", s.suiteDemo)
 	mux.HandleFunc("DELETE /api/suite/demo", s.suiteDemo)
+	mux.HandleFunc("PUT /api/suite/demo/links", s.suiteDemoLinks)
 	mux.HandleFunc("GET /api/suite/export", s.suiteExport)
 	mux.HandleFunc("GET /api/suite/import", s.suiteImportStatus)
 	mux.HandleFunc("POST /api/suite/import", s.suiteImportPost)
@@ -301,10 +308,11 @@ func sessionOf(r *http.Request) (store.Session, bool) {
 
 // bearerOnly reports whether a path accepts only a bearer token, never the session cookie: the versioned API and
 // the suite's demo data and import endpoints. Another site cannot make a browser use them with the person's
-// rights, so the CSRF check does not apply to them.
+// rights, so the CSRF check does not apply to them. The provider's sign-out is here too: its signed token is the
+// authorization, and it ends sessions without the cookie.
 func bearerOnly(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/import" ||
-		strings.HasPrefix(path, "/api/suite/equipment/")
+	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/demo/links" ||
+		path == "/api/suite/import" || strings.HasPrefix(path, "/api/suite/equipment/") || path == "/auth/oidc/backchannel-logout"
 }
 
 // checkCSRF rejects state-changing requests without the session's CSRF token (form field or htmx header) or

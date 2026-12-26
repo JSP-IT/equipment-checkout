@@ -87,6 +87,10 @@ func (s *Server) webhookCreate(w http.ResponseWriter, r *http.Request, req *requ
 		s.serverError(w, r, err)
 		return
 	}
+	if s.cfg.Out.Isolated() { // the page has no form; its notice tells why
+		s.render(w, r, http.StatusConflict, "webhooks", s.page(r, req, "settings", req.l.T("webhooks.title"), d))
+		return
+	}
 	if len(f.Errors) > 0 {
 		d.Form = f
 		p := s.page(r, req, "settings", req.l.T("webhooks.title"), d)
@@ -185,6 +189,15 @@ func (s *Server) webhookUpdate(w http.ResponseWriter, r *http.Request, req *requ
 func (s *Server) webhookTest(w http.ResponseWriter, r *http.Request, req *request) {
 	e, ok := s.loadWebhook(w, r, req)
 	if !ok {
+		return
+	}
+	if s.cfg.Out.Isolated() { // the page has no button; its notice tells why
+		d, err := s.webhookShowData(r, e)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusConflict, "webhook", s.page(r, req, "settings", req.l.T("webhooks.endpoint"), d))
 		return
 	}
 	if err := s.hooks.PublishTest(r.Context(), e.ID, map[string]any{"message": "This is a test event from Equipment Checkout."}); err != nil {

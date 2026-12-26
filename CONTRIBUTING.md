@@ -37,6 +37,9 @@ go run ./scripts/checklicenses      # after dependency changes: go run ./scripts
 
 ## Guidelines
 
+The lasting rules for people and coding assistants are in [.github/copilot-instructions.md](.github/copilot-instructions.md);
+[AGENTS.md](AGENTS.md) points to it.
+
 - **Rules belong in `internal/domain`** (loan states, due dates, reminder steps, availability) and need tests there.
   Dates are calendar dates in the server's time zone; use `domain.Date`, not `time.Time`, for them.
 - **Permissions** are decided in `internal/auth/policy.go` and checked in the handlers. Add a test to
@@ -51,6 +54,8 @@ go run ./scripts/checklicenses      # after dependency changes: go run ./scripts
 - **No inline styles or scripts:** the Content Security Policy blocks them. Use classes in
   `internal/web/static/app.css` and `app.js`, and colours from the CSS variables, so that the dark theme works.
   Pages must keep working without JavaScript.
+- **Connections to other servers** go only through `internal/outbound`, so that isolated mode stops them all. A test
+  refuses HTTP clients and dialers made elsewhere.
 - **Privacy:** do not log names, email addresses or record contents, and do not add external services, fonts or
   analytics. The API and the events never show borrowers' email addresses or notes.
 - **Dependencies:** only permissively licensed modules (see [docs/dependency-licenses.md](docs/dependency-licenses.md));

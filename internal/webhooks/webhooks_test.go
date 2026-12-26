@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
@@ -215,12 +216,12 @@ func TestDeliveriesConnectOnlyToAllowedAddresses(t *testing.T) {
 		t.Errorf("a delivery to this computer: %+v, %d requests", d, len(f.rc.got))
 	}
 	// The guarded client refuses the connection itself, whatever the URL says.
-	_, err := (Guard{AllowPrivateNetworks: true}).Client().Get(f.ts.URL)
+	_, err := (Guard{AllowPrivateNetworks: true}).Client(outbound.New(false)).Get(f.ts.URL)
 	if !errors.Is(err, ErrAddressNotAllowed) {
 		t.Errorf("connecting to 127.0.0.1: %v", err)
 	}
 	// Redirects are not followed.
-	if c := (Guard{}).Client(); c.CheckRedirect == nil || c.Transport.(*http.Transport).Proxy != nil {
+	if c := (Guard{}).Client(outbound.New(false)); c.CheckRedirect == nil || (Guard{}).transport().Proxy != nil {
 		t.Error("the client follows redirects or uses a proxy")
 	}
 }
@@ -321,7 +322,7 @@ func newFixture(t *testing.T, statuses ...int) *fixture {
 	client := f.ts.Client()
 	client.Timeout = Timeout
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	f.disp = &Dispatcher{Store: st, Client: client, UserAgent: "equipment-checkout/test", Now: clock, Jitter: func() float64 { return 0.5 },
+	f.disp = &Dispatcher{Store: st, Out: outbound.New(false), Client: client, UserAgent: "equipment-checkout/test", Now: clock, Jitter: func() float64 { return 0.5 },
 		Logger: slog.New(slog.NewTextHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	return f
 }
@@ -559,5 +560,45 @@ func TestPublishOverdueOncePerDueDate(t *testing.T) {
 	var none *Publisher
 	if n, err := none.PublishOverdue(ctx, today); n != 0 || err != nil || none.Publish(ctx, LoanOverdue, "x", nil) != nil {
 		t.Error("nil publisher")
+	}
+}
+
+// Isolated mode sends nothing and leaves no backlog: a delivery recorded before it waits without failed attempts, and
+// what happens meanwhile is not sent afterwards.
+func TestIsolatedModePausesTheOutbox(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	ep := f.ep
+	ep.Events = nil // all types
+	f.st.UpdateWebhookEndpoint(ctx, ep, store.SystemActor)
+	f.pub.Publish(ctx, EquipmentCreated, "item-1", map[string]string{"id": "item-1"})
+
+	f.disp.Out = outbound.New(true)
+	if n := f.run(); n != 0 || len(f.rc.got) != 0 {
+		t.Errorf("isolated: %d attempts, %d requests", n, len(f.rc.got))
+	}
+	// The changes are not recorded (the publisher is not attached), and a loan that becomes overdue is only marked.
+	today := domain.DateOf(f.now, time.UTC)
+	it, _ := f.st.CreateEquipment(ctx, store.EquipmentInput{AssetTag: "T-1", Name: "Tent", Condition: domain.ConditionGood, Status: domain.StatusActive}, store.SystemActor)
+	b, _ := f.st.CreateBorrower(ctx, store.BorrowerInput{Name: "Scout Group", Active: true}, store.SystemActor)
+	if _, err := f.st.Checkout(ctx, store.CheckoutInput{EquipmentID: it.ID, BorrowerID: b.ID, DueDate: today}, store.SystemActor); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.pub.PublishOverdue(ctx, today.AddDays(1)); n != 1 || err != nil {
+		t.Errorf("marking the overdue loan: %d, %v", n, err)
+	}
+	if d := f.deliveries(); len(d) != 1 || d[0].Status != store.WebhookPending || d[0].Attempts != 0 {
+		t.Fatalf("deliveries in isolated mode: %+v", d)
+	}
+
+	// The mode is turned off.
+	f.pub.Attach()
+	f.disp.Out = outbound.New(false)
+	if n, _ := f.pub.PublishOverdue(ctx, today.AddDays(1)); n != 0 {
+		t.Errorf("%d late overdue events", n)
+	}
+	f.run()
+	if d := f.deliveries(); len(d) != 1 || d[0].Status != store.WebhookSucceeded || len(f.rc.got) != 1 {
+		t.Errorf("after isolated mode: %+v, %d requests", d, len(f.rc.got))
 	}
 }

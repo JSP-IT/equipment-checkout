@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/sso/ssotest"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -22,7 +23,7 @@ func newSSOEnv(t *testing.T, localLogin bool) (*env, *ssotest.Provider) {
 	e := newEnvWith(t, func(c *Config) {
 		c.BaseURL = "http://lending.example.test"
 		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret",
-			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, nil)
+			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, outbound.New(false))
 		c.NoLocalLogin = !localLogin
 		c.SSOProviderName = "JSP-IT Business Suite"
 		c.SuiteURL = "http://suite.example.test"
@@ -361,7 +362,7 @@ func TestSuiteSummary(t *testing.T) {
 			t.Errorf("item %s: tone %s with value 0", it.ID, it.Tone)
 		}
 	}
-	if byID["overdue"].Value == 0 || byID["overdue"].Tone != "danger" || byID["overdue"].Label != "Myöhässä olevat lainat" {
+	if byID["overdue"].Value == 0 || byID["overdue"].Tone != "danger" || byID["overdue"].Label != "Myöhässä olevat lainat ja tarkastukset" {
 		t.Errorf("overdue item: %+v", byID["overdue"])
 	}
 	// The demo data's inventory count marked the laser level missing.
@@ -369,7 +370,7 @@ func TestSuiteSummary(t *testing.T) {
 		t.Errorf("items: %+v", s.Items)
 	}
 	_, en := summaryRequest(e, p.Sign(t, admin), "en-GB,en;q=0.8")
-	if en.Items[0].Label != "Overdue loans" {
+	if en.Items[0].Label != "Overdue loans and checks" {
 		t.Errorf("English label: %q", en.Items[0].Label)
 	}
 

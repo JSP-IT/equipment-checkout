@@ -60,6 +60,7 @@ type DemoProblem struct {
 	Maintenance bool
 	SourceApp   string
 	SourceTitle string
+	LinkKey     string // the integration contract's key of the record it came from, or "" (see SetDemoLinks)
 	ReportedAt  time.Time
 	ResolvedAt  time.Time // zero: still open
 }
@@ -100,6 +101,23 @@ func (s *Store) DemoCount(ctx context.Context) (int, error) {
 		+ (SELECT COUNT(*) FROM loans WHERE demo = 1) + (SELECT COUNT(*) FROM equipment_problems WHERE demo = 1)
 		+ (SELECT COUNT(*) FROM inventory_counts WHERE demo = 1)`).Scan(&n)
 	return n, err
+}
+
+// SetDemoLinks sets the links of the example problem reports to the example records they came from, by the integration
+// contract's keys. Keys of no example report are ignored. The links go with the demo data when it is removed or
+// replaced.
+func (s *Store) SetDemoLinks(ctx context.Context, links map[string]string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for key, link := range links {
+			if key == "" {
+				continue // the mark of every other report
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE equipment_problems SET source_url = ? WHERE demo = 1 AND demo_key = ?", link, key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // RemoveDemo removes every demo record and nothing else. Real equipment in a demo category loses its category,
@@ -234,9 +252,10 @@ func (s *Store) ReplaceDemo(ctx context.Context, data DemoData, caller Actor) (i
 				resolved, resolvedBy, resolvedActor = p.ResolvedAt.UTC().Format(time.RFC3339), caller.userID(), caller.Name
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO equipment_problems (id, equipment_id, kind, note, maintenance, source_app,
-				source_title, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor, demo)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, NewID(), items[p.Equipment], p.Kind, p.Note, p.Maintenance, p.SourceApp,
-				p.SourceTitle, p.ReportedAt.UTC().Format(time.RFC3339), by.userID(), by.Name, resolved, resolvedBy, resolvedActor); err != nil {
+				source_title, reported_at, reported_by, reported_actor, resolved_at, resolved_by, resolved_actor, demo_key, demo)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, NewID(), items[p.Equipment], p.Kind, p.Note, p.Maintenance, p.SourceApp,
+				p.SourceTitle, p.ReportedAt.UTC().Format(time.RFC3339), by.userID(), by.Name, resolved, resolvedBy, resolvedActor,
+				p.LinkKey); err != nil {
 				return err
 			}
 			n++

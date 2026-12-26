@@ -17,11 +17,12 @@ type authInfo struct {
 	ProviderName string // name on the single sign-on button, or ""
 	SuiteURL     string // link back to JSP-IT Business Suite, or ""
 	SuiteBar     bool   // the suite bar (bell and messages) may load: single sign-on and SuiteURL are set
+	Isolated     bool   // isolated mode: no connections to other servers
 }
 
 func (s *Server) authInfo() authInfo {
 	return authInfo{SSO: s.cfg.SSO != nil, LocalLogin: s.localLogin(), ProviderName: s.cfg.SSOProviderName,
-		SuiteURL: s.cfg.SuiteURL, SuiteBar: s.bar != nil}
+		SuiteURL: s.cfg.SuiteURL, SuiteBar: s.bar != nil, Isolated: s.cfg.Out.Isolated()}
 }
 
 // localLogin tells whether password sign-in is on. It is always on without single sign-on.
@@ -113,7 +114,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoError(w, r, status, key)
 		return
 	}
-	token, err := s.store.CreateSessionWithIDToken(r.Context(), user.ID, tokens.IDToken)
+	token, err := s.store.CreateSSOSession(r.Context(), user.ID, tokens.IDToken, claims.SessionID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -126,6 +127,44 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	s.store.RecordLogin(r.Context(), user.ID)
 	s.setSessionCookie(w, token, int(s.cfg.SessionMax.Seconds()))
 	http.Redirect(w, r, p.Next, http.StatusSeeOther)
+}
+
+// backchannelLogout ends sessions when the provider tells that the person signed out there or in another app (OpenID
+// Connect Back-Channel Logout). The provider calls it from its server, so there is no cookie and no CSRF token: the
+// signature of the logout token is the authorization.
+func (s *Server) backchannelLogout(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.cfg.SSO == nil {
+		http.NotFound(w, r)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	invalid := func() { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"}) }
+	if err := r.ParseForm(); err != nil {
+		invalid()
+		return
+	}
+	sid, subject, err := s.cfg.SSO.VerifyLogoutToken(r.Context(), r.PostForm.Get("logout_token"))
+	if errors.Is(err, sso.ErrUnavailable) {
+		s.log.Warn("sign-out from the provider could not be checked", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+		return
+	}
+	if err != nil {
+		s.log.Warn("sign-out from the provider refused", "error", err)
+		invalid()
+		return
+	}
+	ended, err := s.store.EndSSOSessions(r.Context(), sid, subject)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, session := range ended {
+		s.forgetTokens(session)
+	}
+	s.log.Info("signed out by the provider", "sessions", len(ended))
+	w.WriteHeader(http.StatusOK)
 }
 
 // linkIdentity maps the claims to a local user. On failure it returns the status and message key to show.

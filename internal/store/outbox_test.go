@@ -309,3 +309,41 @@ func TestMigrationRenamesTheCheckoutEventType(t *testing.T) {
 		t.Errorf("etag %q %v", etag, err)
 	}
 }
+
+// Migration 006 marks the example report that was added before it, and no report that a person made.
+func TestMigrationMarksTheExampleReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queries []string
+	for _, name := range []string{"001_init", "002_interop", "003_problems_and_due_dates", "004_inventory", "005_audit_by_time"} {
+		b, err := migrations.ReadFile("migrations/" + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		queries = append(queries, string(b))
+	}
+	queries = append(queries, "PRAGMA user_version = 5",
+		"INSERT INTO equipment (id, asset_tag, name, condition, status, created_at, updated_at, demo) VALUES ('e', 'D-1', 'Tablet', 'good', 'active', 'x', 'x', 1)",
+		`INSERT INTO equipment_problems (id, equipment_id, kind, source_app, source_title, source_url, reported_at, demo) VALUES
+			('example', 'e', 'broken', 'handover-log', 'Evening shift handover', '', 'x', 1),
+			('older', 'e', 'missing', 'handover-log', 'Evening shift handover', '', 'x', 1),
+			('person', 'e', 'broken', 'handover-log', 'Handover', 'https://handovers.example.com/7', 'x', 1)`)
+	for _, q := range queries {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	st := open(t, path)
+	if err := st.SetDemoLinks(context.Background(), map[string]string{"handover-evening": "https://handovers.example.com/1"}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"example": "https://handovers.example.com/1", "older": "", "person": "https://handovers.example.com/7"} {
+		if p, err := st.ProblemByID(context.Background(), id); err != nil || p.SourceURL != want {
+			t.Errorf("%s: %q, %v", id, p.SourceURL, err)
+		}
+	}
+}
