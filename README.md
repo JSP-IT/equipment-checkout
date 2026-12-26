@@ -33,13 +33,14 @@ telemetry; email reminders use your own SMTP server.
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
+- [Operating Modes and Deployment Options](#operating-modes-and-deployment-options)
+- [Integrations with other JSP-IT applications](#integrations-with-other-jsp-it-applications)
 - [Practical examples](#practical-examples)
 - [Loans, due dates and reminders](#loans-due-dates-and-reminders)
 - [Roles](#roles)
 - [CSV import and export](#csv-import-and-export)
 - [API and webhooks](#api-and-webhooks)
 - [Interoperability](#interoperability)
-- [Inventory counts with Stock Counter](#inventory-counts-with-stock-counter)
 - [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
 - [Email (SMTP)](#email-smtp)
 - [Configuration](#configuration)
@@ -184,6 +185,147 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=local-dev-password DEMO_DATA=true g
 | `equipment-checkout healthcheck` | Exit 0 if the local server answers (used by the Docker health check). |
 | `equipment-checkout version` | Print the version. |
 
+## Operating Modes and Deployment Options
+
+Equipment Checkout works completely on its own, without JSP-IT Business Suite or any other app. The default mode is a
+**standalone server with the register's own user accounts**: email, webhooks, single sign-on and the suite are off until
+you set them.
+
+| Mode | Support | In this app |
+| --- | --- | --- |
+| Standalone | Supported | The default. No other app, no single sign-on and no internet needed. |
+| Server | Supported | One server and one database; people use it with a browser at the same time, and other systems through its [API](#api-and-webhooks). |
+| Local | Not supported | The data is never kept in the browser. You can still run the server on your own computer: the binary answers only on that computer unless you set `HOST`. |
+| Offline | Not supported | Lending needs a connection to the register's server; the server itself needs no internet. Stock Counter can count the items on a phone without a connection and send the result later. |
+| Isolated | Supported **from the next release** | `ISOLATED_MODE=true`: the server makes no connections to other servers. See [Isolated mode](#isolated-mode). |
+| Headless | Not supported | The [commands](#commands) are for maintenance; other programs use the API of the running server. |
+| Suite-integrated | Supported | Optional: single sign-on, the dashboard, calendars, notifications and problem reports from handovers. See [Integrations](#integrations-with-other-jsp-it-applications). |
+
+| | |
+| --- | --- |
+| Needs a server | Yes: one Docker container or one program file, with no separate database. |
+| Internet | Not needed. Only a mail server, a webhook receiver or a sign-in service on the internet needs it. |
+| Local network | People's browsers, and the phones that count with Stock Counter, must reach the server. |
+| Sign-in | The register's own accounts (email address and password). Single sign-on is optional, beside the passwords or instead of them. Other systems use API tokens. |
+| Where the data is | In one SQLite file on your server: `/data/checkout.db` in the Docker volume `checkout-data`, or `data/checkout.db` next to the program. |
+| Data this app owns | The equipment and its categories, the borrowers, the loans, the problem reports, the inventory counts and the audit trail. |
+| Synchronization | None. Other systems read the API or hear about changes from webhooks; the register fetches no data from them. |
+| Backup and restore | One command while the register runs, and a copy of the webhook key file. See [Backup and restore](#backup-and-restore). |
+
+### When something is not available
+
+- **No internet:** the register works as usual. An email that cannot be sent is tried again after an hour, at most five
+  times, and a webhook event for about a day.
+- **The register's own server is off:** nobody can lend or return in it. A reminder whose day passed meanwhile is sent
+  when the server is back, and Stock Counter keeps its count on the phone until then.
+- **The sign-in service is off:** people who are signed in go on working and API tokens work. New single sign-ons fail
+  with a message; a password works if password sign-in is on.
+- **The suite's dashboard or another app is off:** only the bell and the messages are missing. A problem reported from a
+  handover stays with the item.
+
+### Examples
+
+- **A school on its own.** One container on the school's server, passwords for the teachers, and reminders through the
+  school's mail server. No other app is installed.
+- **In the suite.** The evening shift reports a cracked tablet in Handover Log, and the tablet is out of use in the
+  register at once. The due dates of the loans are in the shared calendar.
+- **A closed network.** A workshop lends its tools in a network without internet, with `ISOLATED_MODE=true`. The overview
+  shows the overdue loans, because no emails are sent, and Stock Counter still sends its counts with an API token.
+
+### Isolated mode
+
+*From the next release.* `ISOLATED_MODE=true` stops every connection from the register to other servers, whatever the
+other settings say:
+
+- **Off:** reminder emails, webhooks, single sign-on, and the suite's bell and messages. The addresses under `/api/suite/`
+  answer 404, as they do without single sign-on.
+- **Works as usual:** lending, returns, labels, CSV files, users, backups and the register's own API with API tokens.
+- **Easy to see:** administrators see the badge *Isolated* on every page and an explanation in *Settings*. The log names
+  the settings that are ignored at start, never their values.
+- **Signing in:** passwords always work; `AUTH_LOCAL_LOGIN=false` is ignored. If no administrator has a password because
+  everybody has used single sign-on, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the start: an existing administrator with
+  that address gets the password, and a new address becomes an administrator. The register does not start without a way
+  in, and it gives nobody else more rights. That administrator can then set passwords for the others in *Users*.
+- **Nothing is queued.** What happens during the mode makes no webhook events, also not afterwards. Events that were
+  already waiting stay in the queue and are sent when the mode is turned off; those that are more than a day old get one
+  more try. A loan gets at most the one reminder that is due on that day, not all the missed ones. New webhook endpoints
+  and test events wait too.
+
+The register stays one server with one database: several servers cannot share the file, and items cannot be lent without
+a connection to the server. What the modes mean in every JSP-IT app is told in
+[Operating modes](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/operating-modes.md).
+
+## Integrations with other JSP-IT applications
+
+Every integration is optional, and the register does all its own work without them. Stock Counter can work with the
+register alone; the others need [single sign-on](#single-sign-on-and-jsp-it-business-suite), which JSP-IT Business Suite
+sets up for you.
+
+| Application | Integration | Data exchanged | Requirements |
+| --- | --- | --- | --- |
+| [Stock Counter](https://github.com/JSP-IT/stock-counter) | Counting the items by their QR labels | **Out:** the list of items with their codes, location, and whether they are on loan or missing. **In:** the result of the count | An `https` address the phone reaches, and an API token with *write* access or the suite's sign-in |
+| [Handover Log](https://github.com/JSP-IT/handover-log) | An item is reported broken or missing from a handover | **Out:** items found by name or tag. **In:** the report, its note and a link to the handover | `SUITE_EQUIPMENT_URL` in Handover Log; the role `user` or `admin` here |
+| [Business Calendar](https://github.com/JSP-IT/business-calendar) | Due dates in the shared calendar | **Out:** the due dates of loans and the inspection, calibration and warranty dates | `SUITE_AGENDA_URLS` in Business Calendar |
+| [Meeting Minutes](https://github.com/JSP-IT/meeting-minutes) | Coming dates as topics of a meeting | **Out:** the same dates | `SUITE_AGENDA_URLS` in Meeting Minutes |
+| [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite) | Dashboard, notifications, example data and moving to another installation | **Out:** numbers, the day's events, notifications and, for an administrator, an export file. **In:** the number of unread notifications, the administrators' messages and an import file | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL`; `SUITE_URL` for the bell |
+
+Practical examples:
+
+- **Stock Counter.** Once a year somebody walks through the storage room with a phone and scans the labels. The laser
+  level is not on its shelf: it is marked missing in the register, until somebody brings it back.
+- **Handover Log.** At the end of the evening shift the screen of a tablet is cracked. The shift reports it in the handover
+  and takes the tablet out of use; nobody lends it the next morning, and the item's page leads back to the handover.
+- **Business Calendar and Meeting Minutes.** The calibration of a measuring device is in the same calendar as other work,
+  and the weekly meeting sees which loans are due.
+
+**Setting up.** The suite sets the addresses and the sign-in for its own apps. If you connect the apps yourself, see
+[Single sign-on](#single-sign-on-and-jsp-it-business-suite) and [Configuration](#configuration). Systems other than
+JSP-IT apps use the [API and webhooks](#api-and-webhooks).
+
+**Sign-in and roles.** A suite app always asks with the signed-in person's own right, so it can do only what the same
+person may do in the register. An API token has the access that the administrator gave it.
+
+**Whose data it is.** The register owns the equipment, loans, reports and counts. The handover stays in Handover Log: the
+register keeps only its title and link. Nothing is copied back and forth; a count and a report are sent once, in one
+direction, and sending one again does not make another.
+
+**When the other app is away,** nothing changes in the register. When the register is away or isolated, Handover Log says
+that it cannot reach it, and Stock Counter keeps the count on the phone. In [isolated mode](#isolated-mode) Stock Counter
+works with an API token, but not with the suite's sign-in.
+
+All connections between the apps are listed in
+[App connections](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/app-connections.md).
+
+### Inventory counts with Stock Counter
+
+Stock Counter is an Android app. Any other client of the API can record counts in the same way.
+
+1. **Snapshot.** Before the count, the phone downloads the items to count from `GET /api/v1/inventory/items`: all that are
+   not retired, or one `location`. Each item has its codes (the address in its QR label and its asset tag) and tells
+   whether it is on loan or marked missing at that moment. A label printed under another address of the register matches
+   too, by the `/equipment/<id>` at its end. The snapshot changes nothing in the register.
+2. **Counting.** The person scans the labels, also without a connection. The items on loan are expected to be away.
+3. **Submission.** The phone sends the whole result to `POST /api/v1/inventory/counts`: the items found, missing and on
+   loan, and the scanned codes that matched no item. It is recorded as a whole or not at all, with at most 20,000 items
+   and 1,000 unknown codes.
+4. **Protection against duplicates.** Every count has its own `Idempotency-Key`. A count sent again after a lost answer
+   gets the same answer, and the count itself remembers its sender and key, so it is recorded once also when it is sent
+   again days later. The same key with another content is refused (422) for 24 hours.
+
+The register keeps the count under *Equipment → Inventory counts* and **marks the missing items missing**: each gets
+a missing report linked to the count, unless it is on loan by now, retired or marked missing already. An item marked
+missing has a badge in the list and on its page, the list has the filter *Only items marked missing*, the overview
+lists the missing items, the register's summary on the suite dashboard counts them and administrators get a
+notification in the suite's bell. The mark goes away by itself when the item is found in a later count, returned or
+checked out, or when an administrator resolves the report on the item's page.
+
+**Signing in.** With JSP-IT Business Suite, Stock Counter signs the person in through the suite (OpenID Connect with
+PKCE in the phone's browser) and sends the person's own access token. The suite's client `stock-counter` puts the
+register's client in the token's audience and the person's roles in the register in the token, so the register
+checks it exactly like its own tokens: recording a count needs the `user` or `admin` role. Without single sign-on,
+an administrator makes an API token with *write* access for Stock Counter under *Settings → API tokens*. See
+[docs/api.md](docs/api.md#endpoints) for the details.
+
 ## Practical examples
 
 **Laptops for staff and events.** In *Laptops and tablets* (loan period 14 days) add each laptop with its asset tag
@@ -287,8 +429,8 @@ For inventory, resource booking and other systems. Both are optional, and the re
   Off by default.
 
 [docs/api.md](docs/api.md) documents the endpoints, the events and how to verify them, and
-[docs/events](docs/events) has the events' JSON schemas. No integration with a specific inventory or booking
-product has been built or tested yet.
+[docs/events](docs/events) has the events' JSON schemas. Besides Stock Counter, no integration with a specific inventory
+or booking product has been built or tested yet.
 
 ## Interoperability
 
@@ -315,34 +457,6 @@ standard's [ruleset](api/vacuum-ruleset.yaml); `TestOpenAPIExamplesMatchTheirSch
 `TestAPIAnswersMatchTheOpenAPISchemas` real answers against its schemas, and `TestOpenAPIDocumentsEveryRoute`
 keeps it in step with the routes. The events are listed in [docs/api.md](docs/api.md#webhook-events). Finnish
 and English stay complete: `internal/i18n` tests compare the keys of both languages.
-
-## Inventory counts with Stock Counter
-
-[Stock Counter](https://github.com/JSP-IT/stock-counter), an Android app, counts the items by scanning their QR
-labels and sends the result back as an inventory count. It is optional: the register works the same without it, and
-any other client of the API can record counts too.
-
-1. Stock Counter downloads the items to count from `GET /api/v1/inventory/items`, all of them or one `location`.
-   Each item has its codes: the address in its QR label and its asset tag. A label printed under another address of
-   the register matches too, by the `/equipment/<id>` at its end.
-2. The person counts offline by scanning the labels. The items on loan are expected to be away.
-3. Stock Counter sends the result to `POST /api/v1/inventory/counts` with an `Idempotency-Key`: the items found,
-   missing and on loan, and the scanned codes that matched no item. A count sent again, also after a lost answer or
-   days later, is recorded once.
-
-The register keeps the count under *Equipment → Inventory counts* and **marks the missing items missing**: each gets
-a missing report linked to the count, unless it is on loan by now, retired or marked missing already. An item marked
-missing has a badge in the list and on its page, the list has the filter *Only items marked missing*, the overview
-lists the missing items, the register's summary on the suite dashboard counts them and administrators get a
-notification in the suite's bell. The mark goes away by itself when the item is found in a later count, returned or
-checked out, or when an administrator resolves the report on the item's page.
-
-**Signing in.** With JSP-IT Business Suite, Stock Counter signs the person in through the suite (OpenID Connect with
-PKCE in the phone's browser) and sends the person's own access token. The suite's client `stock-counter` puts the
-register's client in the token's audience and the person's roles in the register in the token, so the register
-checks it exactly like its own tokens: recording a count needs the `user` or `admin` role. Without single sign-on,
-an administrator makes an API token with *write* access for Stock Counter under *Settings → API tokens*. See
-[docs/api.md](docs/api.md#endpoints) for the details.
 
 ## Single sign-on and JSP-IT Business Suite
 
@@ -396,8 +510,11 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
 - **Suite demo data.** `POST /api/suite/demo?tz=Europe/Helsinki` adds the [demo data](#demo-data) in the language of
   `Accept-Language`, with dates from today; posting again replaces it, `DELETE /api/suite/demo` removes only the
   marked rows (a loan of a demo item or to a demo borrower counts as demo data and goes with them; a real item in a
-  demo category loses its category), and `GET /api/suite/demo` tells whether it is there. Adding and removing need
-  the `admin` role.
+  demo category loses its category), and `GET /api/suite/demo` tells whether it is there. `PUT /api/suite/demo/links`
+  with `{"links": {"handover-evening": "https://…"}}` sets which handover the example problem report of the tablet
+  leads to: only on that example row, other keys are ignored, and 400 answers another shape, more than 100 links or an
+  address that is not `http` or `https` or is longer than 2000 characters. Changing the example data needs the `admin`
+  role.
 - **Suite export and import.** For moving to another suite installation: `GET /api/suite/export` answers everything
   the organization keeps in the register as one JSON document (`format` `equipment-checkout-suite-export`,
   `formatVersion` 1): the lending settings, categories, equipment, borrowers, loans, problem reports (with the links
@@ -439,7 +556,7 @@ The suite endpoints are tested against the contract with a test provider and key
 
 ## Email (SMTP)
 
-Reminders are off until `SMTP_HOST` is set. Use an account or relay of your own mail service.
+Reminders are off until `SMTP_HOST` is set, and always in [isolated mode](#isolated-mode). Use an account or relay of your own mail service.
 
 ```bash
 # Port 587 with STARTTLS (the default; the register refuses to send if the server does not offer STARTTLS)
@@ -480,11 +597,12 @@ All settings are environment variables. A secret can also be read from a file wi
 | `WEBHOOK_SECRETS_KEY_FILE` | `webhook-secrets.key` next to the database | The key that encrypts the webhook signing secrets, made at the first start (32 random bytes, base64, readable only by the register). Back it up with the database. |
 | `DEMO_DATA` | `false` | Add the demo data when there is none. Never in production. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
+| `ISOLATED_MODE` | `false` | From the next release. `true` stops every connection to other servers and wins over the email, webhook, single sign-on and suite settings; a value that is not clear stops the start. See [Isolated mode](#isolated-mode). |
 | `OIDC_ISSUER` | – | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on; needs `BASE_URL`. See [Single sign-on](#single-sign-on-and-jsp-it-business-suite). |
 | `OIDC_CLIENT_ID` | `equipment-checkout` | The register's client id at the provider. |
 | `OIDC_CLIENT_SECRET` | – | The client secret (or `OIDC_CLIENT_SECRET_FILE`). |
 | `OIDC_PROVIDER_NAME` | – | Name on the sign-in button, for example `JSP-IT Business Suite`. |
-| `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in and user and password management when single sign-on is on. |
+| `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in and user and password management when single sign-on is on. Ignored in isolated mode. |
 | `SUITE_URL` | – | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on also the suite's bell and messages. |
 | `SUITE_INTERNAL_URL` | `SUITE_URL` | The dashboard's address for the register's own calls (the bell and messages), for example `http://portal:8080` in the suite's Compose network. |
 
@@ -550,7 +668,8 @@ add (reference, group, email address, notes), and the loans, all in your own dat
 addresses or record contents. The API and the webhook events never show borrowers' email addresses or notes, and
 events name the borrower only by ID. Nothing is sent anywhere except the reminder emails, the webhook events to the
 endpoints an administrator sets up, and, in JSP-IT Business Suite, the export that an administrator starts and the
-person's own access token, with which the register asks the suite's dashboard for the person's bell and messages.
+person's own access token, with which the register asks the suite's dashboard for the person's bell and messages. In
+[isolated mode](#isolated-mode) the server sends nothing at all.
 
 Collect only what you need: an email address only when the borrower wants reminders. A borrower without loans can
 be deleted; a borrower with a lending history can be **anonymised**: the name, reference, group, email address and
@@ -567,7 +686,8 @@ notes are removed and the loans stay, without them.
 - `internal/domain` has the loan states, due dates, reminder steps and availability; `internal/auth` the
   permissions; `internal/store` the database; `internal/reminders` the scheduler and SMTP; `internal/webhooks` the
   events and their delivery; `internal/web` the pages, the API and the suite endpoints; `internal/csvio` the CSV
-  files; `internal/suitebar` the suite's bell and messages.
+  files; `internal/suitebar` the suite's bell and messages; `internal/outbound` the gate that every connection to
+  another server goes through.
 
 ## Development
 

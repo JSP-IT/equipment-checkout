@@ -6,6 +6,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **Isolated mode.** `ISOLATED_MODE=true` stops every connection from the register to other servers: no emails,
+  webhooks, single sign-on or suite features, whatever the other settings say. Administrators see it on every page and
+  in *Settings*. Lending and the register's own API work as usual, and nothing piles up to be sent later. If nobody has a
+  password yet, `ADMIN_EMAIL` and `ADMIN_PASSWORD` give an administrator one at the start.
+- The example problem report of JSP-IT Business Suite can now lead to its handover in Handover Log, when the suite gives
+  the link.
+- The README tells in which operating modes the register works, and what it exchanges with each JSP-IT application, also
+  how the items and counts move between the register and Stock Counter.
+
 ## [0.5.5] - 2026-12-26
 
 ### Changed
