@@ -90,11 +90,11 @@ func TestRefresh(t *testing.T) {
 
 func TestPendings(t *testing.T) {
 	var p Pendings
-	a, ok := p.Begin("/next")
+	a, ok := p.Begin("/next", "fi")
 	if !ok || a.State == "" || a.Nonce == "" || len(a.Verifier) < 43 {
 		t.Fatalf("begin: %+v", a)
 	}
-	if got, ok := p.Finish(a.State); !ok || got.Next != "/next" {
+	if got, ok := p.Finish(a.State); !ok || got.Next != "/next" || got.Lang != "fi" {
 		t.Fatalf("finish: %+v %v", got, ok)
 	}
 	if _, ok := p.Finish(a.State); ok {

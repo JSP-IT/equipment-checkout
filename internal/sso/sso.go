@@ -125,13 +125,18 @@ func (c *Client) oauth(p *oidc.Provider) *oauth2.Config {
 		Endpoint: p.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
 }
 
-// AuthCodeURL is where the browser goes to sign in (authorization code flow with PKCE).
-func (c *Client) AuthCodeURL(ctx context.Context, state, nonce, verifier string) (string, error) {
+// AuthCodeURL is where the browser goes to sign in (authorization code flow with PKCE). The provider's pages are asked in
+// lang (ui_locales), unless it is empty.
+func (c *Client) AuthCodeURL(ctx context.Context, state, nonce, verifier, lang string) (string, error) {
 	p, err := c.discover(ctx)
 	if err != nil {
 		return "", err
 	}
-	return c.oauth(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), nil
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if lang != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("ui_locales", lang))
+	}
+	return c.oauth(p).AuthCodeURL(state, opts...), nil
 }
 
 // Tokens are what the provider gives at sign-in: the raw ID token for signing out later, and the person's access

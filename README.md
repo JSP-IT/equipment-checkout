@@ -267,7 +267,7 @@ sets up for you.
 | [Handover Log](https://github.com/JSP-IT/handover-log) | An item is reported broken or missing from a handover | **Out:** items found by name or tag. **In:** the report, its note and a link to the handover | `SUITE_EQUIPMENT_URL` in Handover Log; the role `user` or `admin` here |
 | [Business Calendar](https://github.com/JSP-IT/business-calendar) | Due dates in the shared calendar | **Out:** the due dates of loans and the inspection, calibration and warranty dates | `SUITE_AGENDA_URLS` in Business Calendar |
 | [Meeting Minutes](https://github.com/JSP-IT/meeting-minutes) | Coming dates as topics of a meeting | **Out:** the same dates | `SUITE_AGENDA_URLS` in Meeting Minutes |
-| [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite) | Dashboard, notifications, example data and moving to another installation | **Out:** numbers, the day's events, notifications and, for an administrator, an export file. **In:** the number of unread notifications, the administrators' messages and an import file | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL`; `SUITE_URL` for the bell |
+| [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite) | Dashboard, notifications, example data and moving to another installation | **Out:** numbers, the day's events, notifications and, for an administrator, an export file. **In:** the number of unread notifications, the administrators' messages and an import file. **Both ways:** the person's language | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL`; `SUITE_URL` for the bell |
 
 Practical examples:
 
@@ -565,6 +565,11 @@ The suite endpoints are tested against the contract with a test provider and key
   or refuses, the page shows only the link back to the suite. Set `SUITE_INTERNAL_URL` when the register reaches
   the dashboard at another address than the browser, for example `http://portal:8080` inside the suite's Compose
   network.
+- **The suite's language.** The register follows the language the person chose in the suite: from `lang=fi` or `lang=en`
+  in the address of the sign-in (`/auth/oidc/login?next=…&lang=…`) and from `language` in the dashboard's answer for the
+  bell. It is saved like a choice under *Account*, and an untouched page loads itself again once to be in it. When people
+  change their own language in the register, the register tells the dashboard (`PUT /api/suite-bar/language`, with their own
+  token and a 3-second limit). Without single sign-on or `SUITE_URL` the register's language is its own.
 
 ## Email (SMTP)
 
@@ -613,7 +618,7 @@ All settings are environment variables. A secret can also be read from a file wi
 | `OIDC_ISSUER` | – | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on; needs `BASE_URL`. See [Single sign-on](#single-sign-on-and-jsp-it-business-suite). |
 | `OIDC_CLIENT_ID` | `equipment-checkout` | The register's client id at the provider. |
 | `OIDC_CLIENT_SECRET` | – | The client secret (or `OIDC_CLIENT_SECRET_FILE`). |
-| `OIDC_PROVIDER_NAME` | – | Name on the sign-in button, for example `JSP-IT Business Suite`. |
+| `OIDC_PROVIDER_NAME` | – | Name on the sign-in button, for example `Business Suite`. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in and user and password management when single sign-on is on. Ignored in isolated mode. |
 | `SUITE_URL` | – | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on also the suite's bell and messages. |
 | `SUITE_INTERNAL_URL` | `SUITE_URL` | The dashboard's address for the register's own calls (the bell and messages), for example `http://portal:8080` in the suite's Compose network. |

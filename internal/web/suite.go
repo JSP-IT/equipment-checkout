@@ -181,7 +181,7 @@ type feedItem struct {
 	Detail string `json:"detail,omitempty"`
 	Tone   string `json:"tone"`
 	URL    string `json:"url"`
-	Mine   bool   `json:"mine"` // the item is the person's own; the dashboard's "Only mine" shows these
+	Mine   bool   `json:"mine"` // the item is the person's own; the dashboard's "Only my tasks" shows these
 }
 
 type feedResponse struct {

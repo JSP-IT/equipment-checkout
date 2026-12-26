@@ -25,6 +25,8 @@ type Bar struct {
 	Complete   bool      `json:"complete"`
 	PanelURL   string    `json:"panelUrl"`
 	Messages   []Message `json:"messages"`
+	// Language is the language the person chose in the suite, "en" or "fi", or "" when the dashboard gave none.
+	Language string `json:"language,omitempty"`
 }
 
 // Message is an administrators' message, shown as a banner.
@@ -57,6 +59,10 @@ type Client struct {
 
 	mu    sync.Mutex
 	cache map[cacheKey]cached
+	drops int // how many times kept answers have been dropped: an answer asked before a drop is old
+	// unheard has the language a session chose here while the dashboard has not confirmed it. Until it does, the
+	// dashboard's own language is an older choice and is left out of the bar.
+	unheard map[string]string
 }
 
 type cacheKey struct{ session, lang string }
@@ -91,6 +97,7 @@ func (c *Client) Bar(ctx context.Context, session, lang string, unreadText func(
 		c.mu.Unlock()
 		return hit.bar
 	}
+	drops := c.drops
 	c.mu.Unlock()
 
 	tctx, cancel := context.WithTimeout(ctx, c.Timeout)
@@ -102,6 +109,16 @@ func (c *Client) Bar(ctx context.Context, session, lang string, unreadText func(
 	bar := c.fetch(ctx, token, lang, unreadText)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if bar != nil && bar.Language != "" {
+		if chosen, ok := c.unheard[session]; ok && chosen == bar.Language {
+			delete(c.unheard, session)
+		} else if ok || c.drops != drops {
+			bar.Language = ""
+		}
+	}
+	if c.drops != drops || (bar != nil && bar.Language != "" && bar.Language != lang) {
+		return bar // old already, or it changes the language: a kept one could change it back later
+	}
 	now := c.now()
 	if c.cache == nil {
 		c.cache = map[cacheKey]cached{}
@@ -176,15 +193,76 @@ func (c *Client) Dismiss(ctx context.Context, session, lang string, id int64) {
 	resp.Body.Close()
 }
 
+// SetLanguage tells the dashboard the language the person chose in the app, with their own token, in at most Timeout.
+// The session's kept answer is dropped, so that it does not turn the language back. Failures are ignored.
+func (c *Client) SetLanguage(ctx context.Context, session, lang string) {
+	c.forgetCache(session)
+	if !c.Tokens.Has(session) {
+		return
+	}
+	c.mu.Lock()
+	if c.unheard == nil {
+		c.unheard = map[string]string{}
+	}
+	for k := range c.unheard {
+		if !c.Tokens.Has(k) {
+			delete(c.unheard, k) // the session has ended
+		}
+	}
+	c.unheard[session] = lang
+	c.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	if !c.putLanguage(ctx, session, lang) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.drops++ // a bar asked before the dashboard knew has the older language
+	if c.unheard[session] == lang {
+		delete(c.unheard, session)
+	}
+}
+
+func (c *Client) putLanguage(ctx context.Context, session, lang string) bool {
+	token, err := c.Tokens.Access(ctx, session)
+	if err != nil {
+		return false
+	}
+	body, err := json.Marshal(map[string]string{"language": lang})
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.InternalURL+"/api/suite-bar/language", bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return false
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusNoContent
+}
+
 // Forget drops the session's tokens and cached answers (at sign-out).
 func (c *Client) Forget(session string) {
 	c.Tokens.Delete(session)
 	c.forgetCache(session)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.unheard, session)
 }
 
 func (c *Client) forgetCache(session string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.drops++
 	for k := range c.cache {
 		if k.session == session {
 			delete(c.cache, k)
@@ -194,11 +272,11 @@ func (c *Client) forgetCache(session string) {
 
 var errInvalid = errors.New("invalid suite bar answer")
 
-// Parse checks the dashboard's answer. The answer is refused as a whole when it is not an object of contract 1
-// with a non-negative whole number unread; any other field that is invalid is dropped or replaced: unreadText
-// with unreadText(unread), panelUrl with <publicURL>/notifications, a message without a positive id or a text of
-// 1 to 500 characters is left out, a severity other than info or warning is read as info, and a link that is not
-// an http or https address is left out. At most 10 messages are kept.
+// Parse checks the dashboard's answer. The answer is refused as a whole when it is not an object of contract 1 with a
+// non-negative whole number unread; any other field that is invalid is dropped or replaced: unreadText with
+// unreadText(unread), panelUrl with <publicURL>/notifications, a message without a positive id or a text of 1 to 500
+// characters is left out, a language other than en or fi is left out, a severity other than info or warning is read
+// as info, and a link that is not an http or https address is left out. At most 10 messages are kept.
 func Parse(body []byte, publicURL string, unreadText func(int) string) (*Bar, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil || top == nil {
@@ -219,6 +297,9 @@ func Parse(body []byte, publicURL string, unreadText func(int) string) (*Bar, er
 	}
 	if bytes.Equal(bytes.TrimSpace(top["complete"]), []byte("false")) {
 		bar.Complete = false
+	}
+	if s, ok := stringField(top["language"]); ok && (s == "en" || s == "fi") {
+		bar.Language = s
 	}
 	public := strings.TrimRight(publicURL, "/")
 	bar.PanelURL = public + "/notifications"

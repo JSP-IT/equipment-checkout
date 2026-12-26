@@ -42,7 +42,7 @@
 <small class="muted">{{$.L.T "problem.reported_by" ($.L.DateTime .ReportedAt $.Loc) .ReportedActor}}</small></p>
 {{with .Note}}<p class="notes">{{.}}</p>{{end}}
 {{if .CountID}}<p><small>{{$.L.T "problem.from_count"}} <a href="/inventory/{{.CountID}}">{{$.L.T "inventory.count_of" ($.L.DateTime .ReportedAt $.Loc)}}</a></small></p>{{end}}
-{{if or .Maintenance .SourceApp}}<p><small>{{if .Maintenance}}{{$.L.T "problem.took_out"}}{{end}}{{if and .Maintenance .SourceApp}} · {{end}}{{if .SourceApp}}{{$.L.T "problem.from" (appName $.L .SourceApp)}} {{if .SourceURL}}<a href="{{.SourceURL}}" rel="noopener noreferrer">{{.SourceTitle}}</a>{{else}}{{.SourceTitle}}{{end}}{{end}}</small></p>{{end}}
+{{if or .Maintenance .SourceApp}}<p><small>{{if .Maintenance}}{{$.L.T "problem.took_out"}}{{end}}{{if and .Maintenance .SourceApp}} · {{end}}{{if .SourceApp}}{{$.L.T "problem.from" ($.L.App .SourceApp "")}} {{if .SourceURL}}<a href="{{.SourceURL}}" rel="noopener noreferrer">{{.SourceTitle}}</a>{{else}}{{.SourceTitle}}{{end}}{{end}}</small></p>{{end}}
 {{if .Resolved}}
 <p><small class="muted">{{$.L.T "problem.resolved_by" ($.L.DateTime .ResolvedAt $.Loc) .ResolvedActor}}</small></p>
 {{else if $.CanManageEquipment}}

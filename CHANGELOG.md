@@ -22,7 +22,7 @@ All notable changes to this project are documented in this file. The format is b
   the link.
 - The README tells in which operating modes the register works, and what it exchanges with each JSP-IT application, also
   how the items and counts move between the register and Stock Counter.
-- **Only mine** in the suite dashboard's Today shows the loans you recorded and those lent to you.
+- **Only my tasks** in the suite dashboard's Today shows the loans you recorded and those lent to you.
 
 ### Changed
 
@@ -32,7 +32,15 @@ All notable changes to this project are documented in this file. The format is b
 - The suite dashboard's Today marks late loans, inspections and calibrations as late, and no longer shows a warranty that
   has ended as overdue.
 - On narrow screens the menu opens from a **Menu** button, and no page scrolls sideways. The link back to
-  JSP-IT Business Suite is always first in the header, on a phone as *← Suite*.
+  the suite is always first in the header and says **Business Suite**, also on a phone. Every page calls the suite so.
+- In Finnish, the other apps of JSP-IT Business Suite are called by their Finnish names everywhere, as this one is
+  *Lainausrekisteri*. Earlier the names were partly in English.
+
+### Fixed
+
+- The register now follows the language chosen in JSP-IT Business Suite: it opens in that language, and a page opened from
+  another app, a bookmark or an email changes to it, unless you have already typed something on it. A language chosen in
+  the register under *Account* is now used in the whole suite.
 
 ## [0.5.5] - 2026-12-26
 

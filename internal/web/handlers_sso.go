@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/JSP-IT/equipment-checkout/internal/i18n"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 	"github.com/JSP-IT/equipment-checkout/internal/suitebar"
@@ -51,18 +52,23 @@ func (s *Server) setFlagCookie(w http.ResponseWriter, name string, maxAge int) {
 		Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 }
 
-// ssoLogin starts single sign-on: authorization code flow with PKCE.
+// ssoLogin starts single sign-on: authorization code flow with PKCE. The suite's links have the person's language in
+// lang; another value is ignored.
 func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.SSO == nil {
 		http.NotFound(w, r)
 		return
 	}
-	p, ok := s.pending.Begin(safeNext(r.URL.Query().Get("next")))
+	lang := r.URL.Query().Get("lang")
+	if !i18n.Supported(lang) {
+		lang = ""
+	}
+	p, ok := s.pending.Begin(safeNext(r.URL.Query().Get("next")), lang)
 	if !ok {
 		s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
 		return
 	}
-	target, err := s.cfg.SSO.AuthCodeURL(r.Context(), p.State, p.Nonce, p.Verifier)
+	target, err := s.cfg.SSO.AuthCodeURL(r.Context(), p.State, p.Nonce, p.Verifier, p.Lang)
 	if err != nil {
 		s.log.Warn("single sign-on provider not reachable", "error", err)
 		s.ssoError(w, r, http.StatusServiceUnavailable, "sso.unavailable")
@@ -113,6 +119,12 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	if key != "" {
 		s.ssoError(w, r, status, key)
 		return
+	}
+	// The language chosen in the suite is saved before the first page. A failure does not stop the sign-in.
+	if p.Lang != "" && p.Lang != user.Language {
+		if err := s.store.SetLanguage(r.Context(), user.ID, p.Lang); err != nil {
+			s.log.Error("the suite's language could not be saved", "error", err)
+		}
 	}
 	token, err := s.store.CreateSSOSession(r.Context(), user.ID, tokens.IDToken, claims.SessionID)
 	if err != nil {

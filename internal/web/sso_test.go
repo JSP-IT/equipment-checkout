@@ -34,8 +34,14 @@ func newSSOEnv(t *testing.T, localLogin bool) (*env, *ssotest.Provider) {
 // signIn runs the browser side of single sign-on with an ID token made from claims.
 func signIn(t *testing.T, e *env, p *ssotest.Provider, claims ssotest.Claims) (*client, *http.Response, string) {
 	t.Helper()
+	return signInAt(t, e, p, claims, "/auth/oidc/login?next=/loans")
+}
+
+// signInAt is signIn from another sign-in address.
+func signInAt(t *testing.T, e *env, p *ssotest.Provider, claims ssotest.Claims, start string) (*client, *http.Response, string) {
+	t.Helper()
 	c := e.anonymous()
-	resp, _ := c.get("/auth/oidc/login?next=/loans")
+	resp, _ := c.get(start)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("login start: status %d", resp.StatusCode)
 	}

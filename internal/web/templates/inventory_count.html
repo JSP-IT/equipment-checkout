@@ -66,7 +66,7 @@
 <dt>{{.L.T "inventory.counted_at"}}</dt><dd>{{.L.DateTime $c.CountedAt .Loc}}</dd>
 <dt>{{.L.T "inventory.counter"}}</dt><dd>{{$c.Counter}}</dd>
 <dt>{{.L.T "field.location"}}</dt><dd>{{with $c.Location}}{{.}}{{else}}{{$.L.T "inventory.all_locations"}}{{end}}</dd>
-{{with $c.SourceApp}}<dt>{{$.L.T "inventory.app"}}</dt><dd>{{appName $.L .}}</dd>{{end}}
+{{with $c.SourceApp}}<dt>{{$.L.T "inventory.app"}}</dt><dd>{{$.L.App . ""}}</dd>{{end}}
 {{with $c.Note}}<dt>{{$.L.T "field.notes"}}</dt><dd class="notes">{{.}}</dd>{{end}}
 </dl>
 <p><small class="muted">{{.L.T "inventory.recorded" (.L.DateTime $c.CreatedAt .Loc) $c.CreatedActor}}</small></p>
