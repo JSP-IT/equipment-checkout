@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
@@ -34,7 +35,9 @@ type Dispatcher struct {
 	Store *store.Store
 	// Guard decides which addresses may be connected to; it makes the client when Client is nil.
 	Guard Guard
-	// Client sends the deliveries; nil is Guard.Client() (tests give their own).
+	// Out is the way of every delivery.
+	Out outbound.Gate
+	// Client sends the deliveries; nil is Guard.Client(Out) (tests give their own).
 	Client    *http.Client
 	UserAgent string
 	Logger    *slog.Logger
@@ -51,13 +54,17 @@ func (d *Dispatcher) now() time.Time {
 
 func (d *Dispatcher) client() *http.Client {
 	if d.Client == nil {
-		d.Client = d.Guard.Client()
+		d.Client = d.Guard.Client(d.Out)
 	}
 	return d.Client
 }
 
-// RunOnce sends the deliveries that are due and returns how many it attempted.
+// RunOnce sends the deliveries that are due and returns how many it attempted. In isolated mode it attempts none:
+// deliveries recorded before the mode was turned on keep waiting, without failed attempts.
 func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
+	if d.Out.Isolated() {
+		return 0, nil
+	}
 	due, err := d.Store.DueWebhookDeliveries(ctx, 50)
 	if err != nil {
 		return 0, err

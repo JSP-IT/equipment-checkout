@@ -258,6 +258,14 @@ func containsZero(days []int) bool {
 	return false
 }
 
+// emailOff tells why there is no email.
+func (s *Server) emailOff(req *request) string {
+	if s.cfg.Out.Isolated() {
+		return req.l.T("isolated.email")
+	}
+	return req.l.T("settings.email_off")
+}
+
 // settingsTestEmail sends a test email to the signed-in administrator.
 func (s *Server) settingsTestEmail(w http.ResponseWriter, r *http.Request, req *request) {
 	if !auth.CanManageUsers(req.user) {
@@ -266,7 +274,7 @@ func (s *Server) settingsTestEmail(w http.ResponseWriter, r *http.Request, req *
 	}
 	p := s.page(r, req, "settings", req.l.T("nav.settings"), s.settingsData(r.Context()))
 	if s.mailer == nil {
-		p.Error = req.l.T("settings.email_off")
+		p.Error = s.emailOff(req)
 		s.render(w, r, http.StatusConflict, "settings", p)
 		return
 	}
@@ -291,7 +299,7 @@ func (s *Server) settingsRunReminders(w http.ResponseWriter, r *http.Request, re
 	}
 	p := s.page(r, req, "settings", req.l.T("nav.settings"), s.settingsData(r.Context()))
 	if s.scheduler == nil || s.mailer == nil {
-		p.Error = req.l.T("settings.email_off")
+		p.Error = s.emailOff(req)
 		s.render(w, r, http.StatusConflict, "settings", p)
 		return
 	}

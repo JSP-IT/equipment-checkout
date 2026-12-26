@@ -268,6 +268,10 @@ description and the event types it wants (all by default). The signing secret (`
 replaced later, and an endpoint can be turned off or deleted. *Send a test event* sends a `webhook.test` event to
 that endpoint only.
 
+**Isolated mode.** With `ISOLATED_MODE=true` (from the next release) no events are recorded or sent, and changes made
+during the mode send none afterwards either. Deliveries that were waiting already continue when the mode is turned off.
+The API works as usual with API tokens. See [Isolated mode](../README.md#isolated-mode).
+
 **Addresses.** Events go over `https` only. To keep a webhook from reaching into the server's own network, the
 register refuses addresses on this computer (`localhost`, loopback), link-local addresses (such as the cloud
 metadata address `169.254.169.254`), unspecified, multicast, broadcast, documentation and other special-purpose

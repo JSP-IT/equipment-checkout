@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}
 <h1>{{.L.T "nav.settings"}}</h1>
+{{if .Auth.Isolated}}<p class="flash flash-info">{{.L.T "isolated.notice"}}</p>{{end}}
 <nav class="actions" aria-label="{{.L.T "settings.more"}}">
 <a href="/import" role="button" class="secondary outline">{{.L.T "import.title"}}</a>
 <a href="/audit" role="button" class="secondary outline">{{.L.T "audit.title"}}</a>
@@ -55,10 +56,12 @@
 <form method="post" action="/settings/run-reminders" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary outline">{{$.L.T "settings.run_now"}}</button></form>
 </div>
 <p class="muted">{{$.L.T "settings.run_help"}}</p>
+{{else}}{{if .Auth.Isolated}}
+<p>{{.L.T "isolated.email"}}</p>
 {{else}}
 <p class="flash flash-info">{{.L.T "settings.email_off"}}</p>
 <p class="muted">{{.L.T "settings.email_howto"}}</p>
-{{end}}
+{{end}}{{end}}
 <h2>{{.L.T "settings.server"}}</h2>
 <dl class="details">
 <dt>{{.L.T "settings.version"}}</dt><dd>{{$d.Version}}</dd>

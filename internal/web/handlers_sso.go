@@ -17,11 +17,12 @@ type authInfo struct {
 	ProviderName string // name on the single sign-on button, or ""
 	SuiteURL     string // link back to JSP-IT Business Suite, or ""
 	SuiteBar     bool   // the suite bar (bell and messages) may load: single sign-on and SuiteURL are set
+	Isolated     bool   // isolated mode: no connections to other servers
 }
 
 func (s *Server) authInfo() authInfo {
 	return authInfo{SSO: s.cfg.SSO != nil, LocalLogin: s.localLogin(), ProviderName: s.cfg.SSOProviderName,
-		SuiteURL: s.cfg.SuiteURL, SuiteBar: s.bar != nil}
+		SuiteURL: s.cfg.SuiteURL, SuiteBar: s.bar != nil, Isolated: s.cfg.Out.Isolated()}
 }
 
 // localLogin tells whether password sign-in is on. It is always on without single sign-on.

@@ -20,6 +20,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/auth"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 	"github.com/JSP-IT/equipment-checkout/internal/i18n"
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/reminders"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -43,6 +44,10 @@ type Config struct {
 	DefaultLang  string
 	BaseURL      string
 	Version      string
+
+	// Out is the way of every connection to another server. When it is closed (ISOLATED_MODE), the pages say so to the
+	// administrators.
+	Out outbound.Gate
 
 	// SSO is the single sign-on client, or nil when single sign-on is off.
 	SSO *sso.Client
@@ -125,7 +130,7 @@ func newSuiteBar(cfg Config) *suitebar.Client {
 		return suitebar.Tokens{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: t.Expiry}, nil
 	}
 	return &suitebar.Client{PublicURL: strings.TrimRight(cfg.SuiteURL, "/"), InternalURL: strings.TrimRight(internal, "/"),
-		Timeout: 3 * time.Second, CacheFor: time.Minute,
+		Timeout: 3 * time.Second, CacheFor: time.Minute, Out: cfg.Out,
 		Tokens: &suitebar.TokenStore{Refresh: refresh, MaxAge: cfg.SessionMax}}
 }
 

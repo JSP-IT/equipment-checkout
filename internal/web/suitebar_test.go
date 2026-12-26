@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/sso/ssotest"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -75,7 +76,7 @@ func newBarEnv(t *testing.T, localLogin bool) (*env, *ssotest.Provider, *fakeDas
 	e := newEnvWith(t, func(c *Config) {
 		c.BaseURL = "http://lending.example.test"
 		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret",
-			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, nil)
+			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, outbound.New(false))
 		c.NoLocalLogin = !localLogin
 		c.SuiteURL = "http://suite.example.test"
 		c.SuiteInternalURL = d.URL + "/"
@@ -147,7 +148,7 @@ func TestSuiteBarNeedsSuiteURLAndSingleSignOn(t *testing.T) {
 	p := ssotest.New(t)
 	noSuite := newEnvWith(t, func(c *Config) {
 		c.BaseURL = "http://lending.example.test"
-		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret", RedirectURL: c.BaseURL + "/auth/oidc/callback"}, nil)
+		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret", RedirectURL: c.BaseURL + "/auth/oidc/callback"}, outbound.New(false))
 	})
 	c := barSignIn(t, noSuite, p, ssotest.Person("sub-user", "user@example.com", clientID, "user"))
 	if _, body := c.get("/"); strings.Contains(body, "suite-bell") {

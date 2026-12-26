@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/sso"
 	"github.com/JSP-IT/equipment-checkout/internal/sso/ssotest"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
@@ -22,7 +23,7 @@ func newSSOEnv(t *testing.T, localLogin bool) (*env, *ssotest.Provider) {
 	e := newEnvWith(t, func(c *Config) {
 		c.BaseURL = "http://lending.example.test"
 		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret",
-			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, nil)
+			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, outbound.New(false))
 		c.NoLocalLogin = !localLogin
 		c.SSOProviderName = "JSP-IT Business Suite"
 		c.SuiteURL = "http://suite.example.test"

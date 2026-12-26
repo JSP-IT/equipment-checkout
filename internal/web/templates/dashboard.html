@@ -32,7 +32,7 @@
 {{end}}
 
 {{if and $d.NoEmail .CanManageUsers}}
-<p class="flash flash-info">{{.L.T "dashboard.no_email"}} <a href="/settings">{{.L.T "nav.settings"}}</a></p>
+<p class="flash flash-info">{{if .Auth.Isolated}}{{.L.T "isolated.email"}}{{else}}{{.L.T "dashboard.no_email"}}{{end}} <a href="/settings">{{.L.T "nav.settings"}}</a></p>
 {{end}}
 
 {{if $d.Total}}

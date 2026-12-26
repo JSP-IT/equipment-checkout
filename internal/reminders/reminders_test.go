@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSP-IT/equipment-checkout/internal/demo"
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
@@ -103,7 +104,7 @@ func (f *fakeSMTP) handle(conn net.Conn) {
 
 func TestSMTPMailerSends(t *testing.T) {
 	srv := newFakeSMTP(t, false)
-	m := &SMTPMailer{Config: SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "Lending <lending@example.com>", Security: SecurityNone}}
+	m := &SMTPMailer{Out: outbound.New(false), Config: SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "Lending <lending@example.com>", Security: SecurityNone}}
 	msg := Message{To: "borrower@example.com", Subject: "Muistutus: Kävelysauvat\r\nBcc: evil@example.com", Text: "Rivi 1\nRivi 2 äö"}
 	if err := m.Send(context.Background(), msg); err != nil {
 		t.Fatal(err)
@@ -127,13 +128,23 @@ func TestSMTPMailerSends(t *testing.T) {
 
 func TestSMTPMailerRequiresSTARTTLS(t *testing.T) {
 	srv := newFakeSMTP(t, false)
-	m := &SMTPMailer{Config: SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "lending@example.com", Security: SecurityStartTLS}}
+	m := &SMTPMailer{Out: outbound.New(false), Config: SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "lending@example.com", Security: SecurityStartTLS}}
 	err := m.Send(context.Background(), Message{To: "borrower@example.com", Subject: "x", Text: "x"})
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("sent without STARTTLS: %v", err)
 	}
 	if len(srv.data) != 0 {
 		t.Error("data was sent")
+	}
+}
+
+// In isolated mode the mailer refuses before it connects, also when something still calls it.
+func TestSMTPMailerRefusesInIsolatedMode(t *testing.T) {
+	f := newFakeSMTP(t, false)
+	m := &SMTPMailer{Config: SMTPConfig{Host: "127.0.0.1", Port: f.port(), Security: SecurityNone, From: "app@example.com", Timeout: 5 * time.Second},
+		Out: outbound.New(true)}
+	if err := m.Send(context.Background(), Message{To: "person@example.com", Subject: "x", Text: "x"}); !errors.Is(err, outbound.ErrClosed) {
+		t.Errorf("sending in isolated mode: %v", err)
 	}
 }
 

@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 )
 
 // Bar is the suite bar of one person, checked and cleaned from the dashboard's answer.
@@ -45,9 +47,9 @@ const (
 
 // Client asks the suite's dashboard for the bar and forwards dismissals, with the person's own access token.
 type Client struct {
-	PublicURL   string // SUITE_URL: the dashboard's address in the browser
-	InternalURL string // SUITE_INTERNAL_URL, or SUITE_URL: the dashboard's address for the server
-	HTTP        *http.Client
+	PublicURL   string        // SUITE_URL: the dashboard's address in the browser
+	InternalURL string        // SUITE_INTERNAL_URL, or SUITE_URL: the dashboard's address for the server
+	Out         outbound.Gate // every call goes through it
 	Tokens      *TokenStore
 	Timeout     time.Duration // per call to the dashboard (and per token refresh)
 	CacheFor    time.Duration // how long an answer is reused for a session
@@ -72,11 +74,8 @@ func (c *Client) now() time.Time {
 }
 
 func (c *Client) client() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
-	}
 	// Redirects are not followed: the token goes only to the configured address.
-	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return c.Out.Direct()
 }
 
 // Bar returns the person's bar in lang, or nil when there is none: no token for the session, or the dashboard

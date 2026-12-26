@@ -4,6 +4,7 @@
 <nav aria-label="breadcrumb"><ul><li><a href="/settings">{{.L.T "nav.settings"}}</a></li><li>{{.L.T "webhooks.title"}}</li></ul></nav>
 <h1>{{.L.T "webhooks.title"}}</h1>
 <p class="muted">{{.L.T "webhooks.intro"}}</p>
+{{if .Auth.Isolated}}<p class="flash flash-info">{{.L.T "isolated.webhooks"}}</p>{{end}}
 {{if $d.Secret}}
 <section class="panel" aria-labelledby="secret-title">
 <h2 id="secret-title">{{.L.T "webhooks.secret_title"}}</h2>
@@ -33,10 +34,12 @@
 <p class="empty-line">{{.L.T "webhooks.none"}}</p>
 {{end}}
 
+{{if not .Auth.Isolated}}
 <h2>{{.L.T "webhooks.add"}}</h2>
 <form method="post" action="/settings/webhooks" class="narrow-form" novalidate>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 {{template "webhook-fields" (webhookArgs . $f $d.Types)}}
 <button type="submit">{{.L.T "webhooks.add"}}</button>
 </form>
+{{end}}
 {{end}}

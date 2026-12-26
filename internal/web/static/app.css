@@ -252,6 +252,10 @@ code.secret {
   color: var(--eqc-neutral);
   font-weight: 500;
 }
+/* The badge of isolated mode is a link: it keeps the tag's colour, for the contrast. */
+header.site a.tag {
+  color: var(--eqc-neutral);
+}
 .badge {
   color: var(--eqc-fg);
   background: var(--eqc-bg);

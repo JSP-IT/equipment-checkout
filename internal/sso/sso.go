@@ -15,6 +15,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
+	"github.com/JSP-IT/equipment-checkout/internal/outbound"
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
@@ -72,13 +73,10 @@ type Client struct {
 	endSession string
 }
 
-// New makes a client. httpClient may be nil.
-func New(cfg Config, httpClient *http.Client) *Client {
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 15 * time.Second}
-	}
+// New makes a client that reaches the provider through out.
+func New(cfg Config, out outbound.Gate) *Client {
 	cfg.Issuer = strings.TrimRight(cfg.Issuer, "/")
-	return &Client{cfg: cfg, http: httpClient}
+	return &Client{cfg: cfg, http: out.Client(15 * time.Second)}
 }
 
 // IssuerOrigin is the provider's scheme and host, for the Content-Security-Policy.
