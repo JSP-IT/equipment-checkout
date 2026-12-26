@@ -6,9 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Security
 
-- Signing out of JSP-IT Business Suite or another of its apps now also signs you out here, and an open page leads to the
+- Signing out of Business Suite or another of its apps now also signs you out here, and an open page leads to the
   sign-in. Before, the register stayed signed in for up to 7 days, also for the next person at a shared computer. The provider
   must have the back-channel logout URL, which the suite sets. Sessions from before the update end as before.
 
@@ -18,11 +20,11 @@ All notable changes to this project are documented in this file. The format is b
   webhooks, single sign-on or suite features, whatever the other settings say. Administrators see it on every page and
   in *Settings*. Lending and the register's own API work as usual, and nothing piles up to be sent later. If nobody has a
   password yet, `ADMIN_EMAIL` and `ADMIN_PASSWORD` give an administrator one at the start.
-- The example problem report of JSP-IT Business Suite can now lead to its handover in Handover Log, when the suite gives
+- The example problem report of Business Suite can now lead to its handover in Handover Log, when the suite gives
   the link.
 - The README tells in which operating modes the register works, and what it exchanges with each JSP-IT application, also
   how the items and counts move between the register and Stock Counter.
-- **Only mine** in the suite dashboard's Today shows the loans you recorded and those lent to you.
+- **Only my tasks** in the suite dashboard's Today shows the loans you recorded and those lent to you.
 
 ### Changed
 
@@ -32,7 +34,15 @@ All notable changes to this project are documented in this file. The format is b
 - The suite dashboard's Today marks late loans, inspections and calibrations as late, and no longer shows a warranty that
   has ended as overdue.
 - On narrow screens the menu opens from a **Menu** button, and no page scrolls sideways. The link back to
-  JSP-IT Business Suite is always first in the header, on a phone as *← Suite*.
+  the suite is always first in the header and says **Business Suite**, also on a phone. Every page calls the suite so.
+- In Finnish, the other apps of Business Suite are called by their Finnish names everywhere, as this one is
+  *Lainausrekisteri*. Earlier the names were partly in English.
+
+### Fixed
+
+- The register now follows the language chosen in Business Suite: it opens in that language, and a page opened from
+  another app, a bookmark or an email changes to it, unless you have already typed something on it. A language chosen in
+  the register under *Account* is now used in the whole suite.
 
 ## [0.5.5] - 2026-12-26
 
@@ -280,7 +290,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...v0.5.3

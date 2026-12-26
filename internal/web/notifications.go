@@ -14,7 +14,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
-// --- notifications for the JSP-IT Business Suite dashboard's bell (integration contract 1) ---
+// --- notifications for the Business Suite dashboard's bell (integration contract 1) ---
 
 type notificationKind struct {
 	ID    string `json:"id"`
@@ -109,7 +109,7 @@ type timedNotification struct {
 }
 
 // ownLoan tells whether a loan is the person's: they recorded its checkout, or the borrower has their address. The
-// dashboard's bell and "Only mine" follow it.
+// dashboard's bell and "Only my tasks" follow it.
 func ownLoan(user store.User, ln store.Loan) bool {
 	if ln.CheckedOutByID != 0 && ln.CheckedOutByID == user.ID {
 		return true
@@ -211,7 +211,8 @@ func (s *Server) notificationItems(ctx context.Context, user store.User, l i18n.
 
 // suiteBarGet answers the page's script with the person's suite bar (the dashboard's answer, checked), or 204
 // when there is none: no suite bar configured, not signed in, no stored token, or the dashboard refused, did not
-// answer within 3 seconds or answered something invalid.
+// answer within 3 seconds or answered something invalid. The suite's language, when it is another one than the person's
+// here, is saved like a choice under Account: the next page is in it, and the script loads an untouched page again.
 func (s *Server) suiteBarGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	sess, ok := sessionOf(r)
@@ -225,6 +226,12 @@ func (s *Server) suiteBarGet(w http.ResponseWriter, r *http.Request) {
 	if bar == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
+	}
+	if bar.Language != "" && bar.Language != sess.User.Language {
+		if err := s.store.SetLanguage(context.WithoutCancel(r.Context()), sess.User.ID, bar.Language); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, bar)
 }

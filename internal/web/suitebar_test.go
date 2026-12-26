@@ -214,12 +214,12 @@ func TestSuiteLinkIsFirstInHeader(t *testing.T) {
 	e := newEnvWith(t, func(c *Config) { c.SuiteURL = "http://suite.example.test" })
 	for name, page := range map[string]string{"sign-in page": header(e.anonymous(), "/login"), "overview": header(e.login("admin@example.com"), "/")} {
 		first := strings.Index(page, "<a ")
-		link := `<a href="http://suite.example.test/" class="suite-link" aria-label="JSP-IT Business Suite">`
+		link := `<a href="http://suite.example.test/" class="suite-link" aria-label="Business Suite">`
 		if i := strings.Index(page, link); i < 0 || i != first || i > strings.Index(page, `class="brand"`) || strings.Count(page, "suite-link") != 1 {
 			t.Errorf("%s: the link to the suite is not the first item: %s", name, page)
 		}
-		// The arrow is not read aloud, and narrow screens show the short text.
-		if !strings.Contains(page, `<span aria-hidden="true">← </span><span class="suite-long">JSP-IT Business Suite</span><span class="suite-short">Suite</span>`) {
+		// The arrow is not read aloud, and the name is always the full one.
+		if !strings.Contains(page, `<span aria-hidden="true">← </span>Business Suite</a>`) {
 			t.Errorf("%s: the texts of the link: %s", name, page)
 		}
 	}

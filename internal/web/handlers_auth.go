@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -205,6 +206,15 @@ func (s *Server) accountLanguage(w http.ResponseWriter, r *http.Request, req *re
 			s.serverError(w, r, err)
 			return
 		}
+		s.tellSuiteLanguage(r, req, lang)
 	}
 	redirect(w, r, "/account?notice=saved")
+}
+
+// tellSuiteLanguage tells the suite's dashboard the language that the signed-in person chose for themselves, so that the
+// other apps follow it. Without the suite nothing is sent.
+func (s *Server) tellSuiteLanguage(r *http.Request, req *request, lang string) {
+	if s.bar != nil {
+		s.bar.SetLanguage(context.WithoutCancel(r.Context()), req.session.TokenHash, lang)
+	}
 }

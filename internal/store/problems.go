@@ -10,7 +10,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/domain"
 )
 
-// Problem reports: an item is broken or missing. A report is made on the item's page, by another app of JSP-IT
+// Problem reports: an item is broken or missing. A report is made on the item's page, by another app of
 // Business Suite (POST /api/suite/equipment/{id}/problems), such as Handover Log for a problem noted in a handover
 // (the other app is then the report's source, with a link back), or by an inventory count that did not find the
 // item. A report may take an item that is in use out of use (maintenance). An administrator marks a report

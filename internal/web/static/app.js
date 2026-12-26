@@ -84,7 +84,7 @@
     }
   });
 
-  // The suite bar of JSP-IT Business Suite: the bell with the number of unread notifications and the
+  // The suite bar of Business Suite: the bell with the number of unread notifications and the
   // administrators' messages. The register's server asks the dashboard; on any error nothing is shown.
   var suiteBar = {
     item: null,
@@ -192,7 +192,53 @@
     box.hidden = list.length === 0;
   }
 
-  function loadSuiteBar() {
+  // The page follows the language chosen in the suite. The server has saved it already, so this page is loaded again to
+  // be in it, unless the person has begun to do something here: then the next page is in the new language.
+  var touched = false;
+  ["input", "change", "submit"].forEach(function (type) {
+    document.addEventListener(type, function () { touched = true; }, true);
+  });
+  window.addEventListener("beforeunload", function () { touched = true; });
+
+  // Fields filled in before this script ran, or by the browser.
+  function hasEdits() {
+    return Array.prototype.some.call(document.querySelectorAll("input, textarea, select"), function (field) {
+      if (field.type === "checkbox" || field.type === "radio") {
+        return field.checked !== field.defaultChecked;
+      }
+      if (field.tagName === "SELECT") {
+        var preset = Array.prototype.some.call(field.options, function (option) { return option.defaultSelected; });
+        return Array.prototype.some.call(field.options, function (option, i) {
+          return option.selected !== (preset || field.multiple ? option.defaultSelected : i === 0);
+        });
+      }
+      return field.type !== "hidden" && field.value !== field.defaultValue;
+    });
+  }
+
+  function followLanguage(language) {
+    if (language !== "fi" && language !== "en") {
+      return;
+    }
+    try {
+      if (language === document.documentElement.lang) {
+        sessionStorage.removeItem("suite-language");
+        return;
+      }
+      // Once for each page, so that it can never go round.
+      var page = location.pathname + location.search;
+      if (!suiteBar.banners.hasAttribute("data-reload") || touched || hasEdits() ||
+          sessionStorage.getItem("suite-language") === page) {
+        return;
+      }
+      sessionStorage.setItem("suite-language", page);
+    } catch (e) {
+      return;
+    }
+    location.reload();
+  }
+
+  function loadSuiteBar(first) {
     var controller = window.AbortController ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, 3000) : null;
     fetch("/suite-bar", {
@@ -210,6 +256,9 @@
       }
       showBell(bar);
       showBanners(bar.messages);
+      if (first) {
+        followLanguage(bar.language);
+      }
     }).catch(function () {
       hideSuiteBar();
     }).then(function () {
@@ -225,11 +274,11 @@
     if (!suiteBar.item || !suiteBar.banners || !window.fetch) {
       return;
     }
-    loadSuiteBar();
+    loadSuiteBar(true);
     // Every five minutes while the page is open and visible.
     setInterval(function () {
       if (!document.hidden) {
-        loadSuiteBar();
+        loadSuiteBar(false);
       }
     }, 5 * 60 * 1000);
   });

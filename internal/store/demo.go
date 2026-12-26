@@ -12,7 +12,7 @@ import (
 )
 
 // Demo data is example content for trying the register: the DEMO_DATA setting adds it to an empty database, and
-// JSP-IT Business Suite adds and removes it (POST and DELETE /api/suite/demo). Every row it adds has demo = 1, so
+// Business Suite adds and removes it (POST and DELETE /api/suite/demo). Every row it adds has demo = 1, so
 // that removing it never touches real data. A loan of an example item or to an example borrower is example data
 // too, whoever made it.
 

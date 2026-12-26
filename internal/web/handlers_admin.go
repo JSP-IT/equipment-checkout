@@ -574,6 +574,9 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request, req *request
 			return
 		default:
 			s.store.Audit(r.Context(), req.actor(), store.AuditUserChanged, strconv.FormatInt(u.ID, 10), userChange(old, u))
+			if f.Self && u.Language != old.Language {
+				s.tellSuiteLanguage(r, req, u.Language)
+			}
 			redirect(w, r, "/users?notice=saved")
 			return
 		}

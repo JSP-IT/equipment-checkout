@@ -62,7 +62,6 @@ var funcs = template.FuncMap{
 	"careLabel":    careLabel,
 	"problemKinds": func() []domain.ProblemKind { return domain.ProblemKinds },
 	"problemKind":  func(l i18n.Localizer, k domain.ProblemKind) string { return l.T("problem.kind." + string(k)) },
-	"appName":      appName,
 }
 
 // careLabel names a kind of care date.
@@ -74,15 +73,6 @@ func careLabel(l i18n.Localizer, k domain.ServiceKind) string {
 		return l.T("field.calibration_due")
 	}
 	return l.T("field.warranty_ends")
-}
-
-// appName names another app of the suite by its id (handover-log), or gives the id of an app it does not know.
-func appName(l i18n.Localizer, id string) string {
-	key := "app." + strings.ReplaceAll(id, "-", "_")
-	if _, ok := i18n.Keys("en")[key]; ok {
-		return l.T(key)
-	}
-	return id
 }
 
 func toString(v any) string {
@@ -160,6 +150,8 @@ type Page struct {
 	Loc     *time.Location
 	Data    any
 	Auth    authInfo
+	// CanReload: the page is the answer to a GET, so its script may load it again to follow the suite's language.
+	CanReload bool
 	// Bare leaves out the header and footer (printable labels).
 	Bare bool
 }
@@ -175,7 +167,8 @@ func (p Page) SignedIn() bool              { return p.User.ID != 0 }
 
 func (s *Server) page(r *http.Request, req *request, nav, title string, data any) Page {
 	p := Page{Nav: nav, Title: title, Data: data, Today: s.today(), Version: s.cfg.Version, Loc: s.cfg.Location,
-		OrgName: s.store.Setting(r.Context(), "org_name", ""), Auth: s.authInfo()}
+		OrgName: s.store.Setting(r.Context(), "org_name", ""), Auth: s.authInfo(),
+		CanReload: r.Method == http.MethodGet}
 	if req != nil {
 		p.L, p.User, p.CSRF = req.l, req.user, req.session.CSRFToken
 	} else {

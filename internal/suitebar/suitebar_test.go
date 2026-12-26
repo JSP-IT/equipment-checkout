@@ -160,6 +160,14 @@ func TestParse(t *testing.T) {
 		t.Errorf("panel under SUITE_URL: %q", bar.PanelURL)
 	}
 
+	// Only the languages of the suite are passed on.
+	for raw, want := range map[string]string{`"fi"`: "fi", `"en"`: "en", `"sv"`: "", `"FI"`: "", `""`: "", `null`: "", `1`: "", `["fi"]`: ""} {
+		bar, err := Parse([]byte(`{"contract":1,"unread":0,"language":`+raw+`}`), public, unread)
+		if err != nil || bar.Language != want {
+			t.Errorf("language %s: %+v, %v", raw, bar, err)
+		}
+	}
+
 	for _, bad := range []string{``, `null`, `[]`, `"text"`, `{}`, `{"contract":"1","unread":1}`, `{"contract":1}`,
 		`{"contract":1,"unread":-2}`, `{"contract":1,"unread":1.5}`, `{"contract":1,"unread":1e3}`, `{"contract":1,"unread":99999999999}`} {
 		if _, err := Parse([]byte(bad), public, unread); err == nil {

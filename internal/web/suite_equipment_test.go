@@ -292,6 +292,12 @@ func TestProblemReportsOnTheItemPage(t *testing.T) {
 	if !strings.Contains(body, "Handover Log") || !strings.Contains(body, "Evening shift handover") {
 		t.Error("the demo report from Handover Log is not shown")
 	}
+	if err := e.st.SetLanguage(ctx, e.admin, "fi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, body = a.get("/equipment/" + tablet.ID); !strings.Contains(body, "Lähde Vuoronvaihto:") || strings.Contains(body, "Handover Log") {
+		t.Error("the Finnish page has the English name of the other app")
+	}
 }
 
 func TestCareDates(t *testing.T) {

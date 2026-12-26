@@ -39,7 +39,7 @@ const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 
 const problems = [];
 
 async function session(base, label, viewport = { width: 1280, height: 860 }, scheme = 'light', options = {}) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: scheme, ...options });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: scheme, locale: /\bfi\b/.test(label) ? 'fi-FI' : 'en-GB', ...options });
   const page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${label}] console: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[${label}] page error: ${e.message}`));

@@ -16,7 +16,7 @@ go run ./scripts/checklicenses      # after dependency changes: with -write
 
 ## Lasting rules
 
-- **The app works alone.** No feature may need JSP-IT Business Suite, single sign-on, email or the internet.
+- **The app works alone.** No feature may need Business Suite, single sign-on, email or the internet.
 - **Operating modes:** standalone and server are the default; isolated and suite-integrated are supported. Do not add a
   local (browser storage), offline or headless mode, a PWA or a synchronization engine without a decision of the
   maintainers.

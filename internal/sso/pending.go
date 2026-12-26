@@ -13,6 +13,7 @@ type Pending struct {
 	Nonce    string
 	Verifier string
 	Next     string
+	Lang     string // the suite's language, "en" or "fi", or "" when the sign-in address had none
 	created  time.Time
 }
 
@@ -38,10 +39,11 @@ func RandomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Begin makes and records a new pending sign-in. It returns false when too many are waiting.
-func (p *Pendings) Begin(next string) (Pending, bool) {
+// Begin makes and records a new pending sign-in, which keeps next and lang for the callback. It returns false when too many are waiting.
+func (p *Pendings) Begin(next, lang string) (Pending, bool) {
 	now := p.now()
-	item := Pending{State: RandomToken(), Nonce: RandomToken(), Verifier: RandomToken() + RandomToken(), Next: next, created: now}
+	item := Pending{State: RandomToken(), Nonce: RandomToken(), Verifier: RandomToken() + RandomToken(), Next: next,
+		Lang: lang, created: now}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.items == nil {

@@ -79,19 +79,9 @@ header.site a[aria-current="page"] {
 }
 .suite-link {
   display: inline-block;
+  min-height: 24px;
   font-size: 0.9rem;
   white-space: nowrap;
-}
-.suite-short {
-  display: none;
-}
-@media (max-width: 640px) {
-  .suite-long {
-    display: none;
-  }
-  .suite-short {
-    display: inline;
-  }
 }
 
 /* When the menu does not fit in one row, a button opens it. Without scripts, and in browsers that do not know the
@@ -108,9 +98,42 @@ header.site a[aria-current="page"] {
     flex: 1;
     flex-wrap: wrap;
   }
-  /* The name gets a row of its own when little room is left beside the link and the bell. */
   header.site .brand-item {
     flex: 1 1 13rem;
+  }
+}
+/* On phones the link back to the suite is a thin row of its own above the bell, the name and the menu button. */
+@media (max-width: 575px) {
+  header.site .suite-item {
+    flex: 0 0 100%;
+    padding-bottom: 0;
+  }
+  header.site .suite-link {
+    margin-block: 0;
+    padding-block: 0;
+    font-size: 0.85rem;
+    line-height: 24px;
+  }
+  header.site .brand-item {
+    flex-basis: 0;
+  }
+  header.site .menu-button {
+    align-self: flex-end;
+  }
+}
+/* The narrowest phones have no room for the bell beside the name: it is at the end of the link's row. */
+@media (max-width: 359px) {
+  header.site .suite-item {
+    flex: 1 1 auto;
+  }
+  header.site .suite-bell-item,
+  header.site .suite-bell {
+    margin-block: 0;
+    padding-block: 0;
+    vertical-align: middle;
+  }
+  header.site .brand-item {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 800px) and (scripting: enabled) {

@@ -1,4 +1,4 @@
-// Package suitebar gives the register's pages the bar of JSP-IT Business Suite: the person's number of unread
+// Package suitebar gives the register's pages the bar of Business Suite: the person's number of unread
 // notifications and the administrators' messages. The server asks the suite's dashboard with the person's own
 // access token, which it keeps in memory per session, never in the browser or in logs (integration contract,
 // "Suite bar" and "Calls between apps").
