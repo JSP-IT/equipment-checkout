@@ -157,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /language", s.setLanguage)
 	mux.HandleFunc("GET /auth/oidc/login", s.ssoLogin)
 	mux.HandleFunc("GET /auth/oidc/callback", s.ssoCallback)
+	mux.HandleFunc("POST /auth/oidc/backchannel-logout", s.backchannelLogout)
 	mux.HandleFunc("GET /api/suite/summary", s.suiteSummary)
 	mux.HandleFunc("GET /api/suite/feed", s.suiteFeed)
 	mux.HandleFunc("GET /api/suite/agenda", s.suiteAgenda)
@@ -307,10 +308,11 @@ func sessionOf(r *http.Request) (store.Session, bool) {
 
 // bearerOnly reports whether a path accepts only a bearer token, never the session cookie: the versioned API and
 // the suite's demo data and import endpoints. Another site cannot make a browser use them with the person's
-// rights, so the CSRF check does not apply to them.
+// rights, so the CSRF check does not apply to them. The provider's sign-out is here too: its signed token is the
+// authorization, and it ends sessions without the cookie.
 func bearerOnly(path string) bool {
 	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/demo/links" ||
-		path == "/api/suite/import" || strings.HasPrefix(path, "/api/suite/equipment/")
+		path == "/api/suite/import" || strings.HasPrefix(path, "/api/suite/equipment/") || path == "/auth/oidc/backchannel-logout"
 }
 
 // checkCSRF rejects state-changing requests without the session's CSRF token (form field or htmx header) or

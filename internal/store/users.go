@@ -195,11 +195,16 @@ func randomToken() (string, error) {
 
 // CreateSession starts a session for a user and returns its token (for the cookie).
 func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error) {
-	return s.CreateSessionWithIDToken(ctx, userID, "")
+	return s.createSession(ctx, userID, "", "")
 }
 
-// CreateSessionWithIDToken starts a single sign-on session, keeping the ID token for signing out.
-func (s *Store) CreateSessionWithIDToken(ctx context.Context, userID int64, idToken string) (string, error) {
+// CreateSSOSession starts a single sign-on session, keeping the ID token for signing out and the provider's session
+// (sid), by which EndSSOSessions finds it.
+func (s *Store) CreateSSOSession(ctx context.Context, userID int64, idToken, sid string) (string, error) {
+	return s.createSession(ctx, userID, idToken, sid)
+}
+
+func (s *Store) createSession(ctx context.Context, userID int64, idToken, sid string) (string, error) {
 	token, err := randomToken()
 	if err != nil {
 		return "", err
@@ -210,8 +215,8 @@ func (s *Store) CreateSessionWithIDToken(ctx context.Context, userID int64, idTo
 	}
 	now := s.nowText()
 	_, err = s.db.ExecContext(ctx,
-		"INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, last_seen_at, id_token) VALUES (?, ?, ?, ?, ?, ?)",
-		HashToken(token), userID, csrf, now, now, idToken)
+		"INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, last_seen_at, id_token, oidc_sid) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		HashToken(token), userID, csrf, now, now, idToken, sid)
 	return token, err
 }
 
@@ -263,6 +268,29 @@ func (s *Store) session(ctx context.Context, token string, idle, maxAge time.Dur
 func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash)
 	return err
+}
+
+// EndSSOSessions ends the sessions that came from the provider's session sid, or without sid all sessions from single
+// sign-on of the person with the subject. It returns the token hashes of the ended sessions. Password sessions stay.
+func (s *Store) EndSSOSessions(ctx context.Context, sid, subject string) ([]string, error) {
+	where, arg := "oidc_sid = ?", sid
+	if sid == "" {
+		where, arg = "id_token != '' AND user_id IN (SELECT id FROM users WHERE oidc_subject = ?)", subject
+	}
+	rows, err := s.db.QueryContext(ctx, "DELETE FROM sessions WHERE "+where+" RETURNING token_hash", arg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		out = append(out, hash)
+	}
+	return out, rows.Err()
 }
 
 // DeleteExpiredSessions removes sessions older than maxAge or idle longer than idle.

@@ -34,6 +34,7 @@ type Claims struct {
 	EmailVerified bool
 	Name          string
 	Roles         []string // the person's roles for this app's client
+	SessionID     string   // the provider's session (sid), or ""
 }
 
 // Role maps the token's roles to the app's role. The most privileged known role wins; unknown roles are
@@ -68,6 +69,9 @@ type Client struct {
 	cfg  Config
 	http *http.Client
 
+	fetch *http.Client // for the provider's configuration and keys, through keys
+	keys  *keyTransport
+
 	mu         sync.Mutex
 	provider   *oidc.Provider
 	endSession string
@@ -76,7 +80,10 @@ type Client struct {
 // New makes a client that reaches the provider through out.
 func New(cfg Config, out outbound.Gate) *Client {
 	cfg.Issuer = strings.TrimRight(cfg.Issuer, "/")
-	return &Client{cfg: cfg, http: out.Client(15 * time.Second)}
+	fetch := out.Client(15 * time.Second)
+	keys := &keyTransport{base: fetch.Transport}
+	fetch.Transport = keys
+	return &Client{cfg: cfg, http: out.Client(15 * time.Second), fetch: fetch, keys: keys}
 }
 
 // IssuerOrigin is the provider's scheme and host, for the Content-Security-Policy.
@@ -96,7 +103,8 @@ func (c *Client) discover(ctx context.Context) (*oidc.Provider, error) {
 	if c.provider != nil {
 		return c.provider, nil
 	}
-	ctx, cancel := context.WithTimeout(c.ctx(ctx), 10*time.Second)
+	// The provider keeps this client for fetching its keys.
+	ctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, c.fetch), 10*time.Second)
 	defer cancel()
 	p, err := oidc.NewProvider(ctx, c.cfg.Issuer)
 	if err != nil {
@@ -200,12 +208,40 @@ func (c *Client) VerifyAccessToken(ctx context.Context, raw string) (Claims, err
 	return c.claims(t)
 }
 
+// logoutLeeway is how much the provider's clock may differ from the app's in a logout token.
+const logoutLeeway = time.Minute
+
+// VerifyLogoutToken checks a logout token of OpenID Connect Back-Channel Logout and returns the provider's session and
+// the person's subject; one of them may be "". The library checks the signature, issuer, audience and expiry, that
+// the token has the logout event and a session or a subject, and that it has no nonce, so that an ID token does not do.
+// It returns an error wrapping ErrUnavailable when the provider's keys could not be fetched.
+func (c *Client) VerifyLogoutToken(ctx context.Context, raw string) (sid, subject string, err error) {
+	p, err := c.discover(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	failures := c.keys.failures.Load()
+	now := time.Now()
+	t, err := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID, Now: func() time.Time { return now.Add(-logoutLeeway) }}).VerifyLogout(ctx, raw)
+	if err != nil {
+		if c.keys.failures.Load() != failures {
+			return "", "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		return "", "", err
+	}
+	if t.IssuedAt.Unix() <= 0 || t.IssuedAt.After(now.Add(logoutLeeway)) {
+		return "", "", errors.New("logout token: iat is missing or in the future")
+	}
+	return t.SessionID, t.Subject, nil
+}
+
 func (c *Client) claims(t *oidc.IDToken) (Claims, error) {
 	var raw struct {
 		Email             string `json:"email"`
 		EmailVerified     any    `json:"email_verified"`
 		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
+		SessionID         string `json:"sid"`
 		ResourceAccess    map[string]struct {
 			Roles []string `json:"roles"`
 		} `json:"resource_access"`
@@ -216,7 +252,8 @@ func (c *Client) claims(t *oidc.IDToken) (Claims, error) {
 	if t.Subject == "" {
 		return Claims{}, errors.New("token has no subject")
 	}
-	cl := Claims{Subject: t.Subject, Email: raw.Email, Name: raw.Name, Roles: raw.ResourceAccess[c.cfg.ClientID].Roles}
+	cl := Claims{Subject: t.Subject, Email: raw.Email, Name: raw.Name, Roles: raw.ResourceAccess[c.cfg.ClientID].Roles,
+		SessionID: raw.SessionID}
 	// Some providers send email_verified as a string.
 	switch v := raw.EmailVerified.(type) {
 	case bool:

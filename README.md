@@ -470,6 +470,8 @@ these settings it uses its own accounts.
 Register the register at the provider as a confidential client with:
 
 - redirect URI `BASE_URL/auth/oidc/callback`, post-logout redirect URI `BASE_URL/`;
+- back-channel logout URL `BASE_URL/auth/oidc/backchannel-logout` (or the same path at an address that the provider's
+  server reaches), with the session's `sid` in the logout token;
 - PKCE (`S256`) and the scopes `openid profile email`;
 - the person's roles for the client in the claim `resource_access.<client id>.roles` (Keycloak's client roles):
   `user` or `admin`. With both, `admin` counts.
@@ -486,7 +488,11 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
   `admin` role administers the register. The sign-in page then goes straight to the provider, so a person who is
   already signed in there gets in without a click. It stays, with the sign-in button, when it has a message to
   show, such as a sign-in error or the notice after signing out.
-- **Signing out** also ends the session at the provider.
+- **Signing out** also ends the session at the provider. When a person signs out somewhere else, such as on the suite's
+  dashboard, or an administrator ends their session at the provider, the provider tells the register, and the sessions here
+  that came from the same sign-in end at once (OpenID Connect Back-Channel Logout). An open page then leads to the sign-in
+  at the next click. Another browser of the person and password sign-ins are not touched. If the provider cannot reach the
+  register, the session lasts until it expires.
 - **Suite summary.** `GET /api/suite/summary` answers the suite dashboard with four numbers: what is
   overdue (loans, and inspections and calibrations whose day has passed), what is due today (loans, inspections,
   calibrations and warranty ends), items marked missing and items available. Each is linked to its list, or to the

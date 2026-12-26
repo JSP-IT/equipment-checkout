@@ -31,6 +31,9 @@ type Provider struct {
 	expiresIn    int
 	refreshFails bool
 	refreshes    int
+
+	keysFail   bool
+	keyFetches int
 }
 
 // SetExpiresIn sets the lifetime of the access tokens given from now on (default 300 seconds).
@@ -45,6 +48,20 @@ func (p *Provider) SetRefreshFails(fail bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.refreshFails = fail
+}
+
+// SetKeysFail makes the key set answer with an error.
+func (p *Provider) SetKeysFail(fail bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keysFail = fail
+}
+
+// KeyFetches returns how many times the key set has been fetched.
+func (p *Provider) KeyFetches() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.keyFetches
 }
 
 // Refreshes returns how many refreshes the provider has answered with new tokens.
@@ -96,6 +113,13 @@ func New(t testing.TB) *Provider {
 		})
 	})
 	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.keyFetches++
+		if p.keysFail {
+			http.Error(w, "out of order", http.StatusInternalServerError)
+			return
+		}
 		writeJSON(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "test", Algorithm: "RS256", Use: "sig"}}})
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {

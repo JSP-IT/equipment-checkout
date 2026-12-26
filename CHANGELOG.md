@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Security
+
+- Signing out of JSP-IT Business Suite or another of its apps now also signs you out here, and an open page leads to the
+  sign-in. Before, the register stayed signed in for up to 7 days, also for the next person at a shared computer. The provider
+  must have the back-channel logout URL, which the suite sets. Sessions from before the update end as before.
+
 ### Added
 
 - **Isolated mode.** `ISOLATED_MODE=true` stops every connection from the register to other servers: no emails,
