@@ -25,6 +25,8 @@ All notable changes to this project are documented in this file. The format is b
   Today but not in the numbers.
 - The suite dashboard's Today marks late loans, inspections and calibrations as late, and no longer shows a warranty that
   has ended as overdue.
+- On narrow screens the menu opens from a **Menu** button, and the page no longer scrolls sideways. The link back to
+  JSP-IT Business Suite is always first in the header, on a phone as *← Suite*.
 
 ## [0.5.5] - 2026-12-26
 

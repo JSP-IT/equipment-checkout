@@ -199,6 +199,44 @@ func TestSuiteBarPage(t *testing.T) {
 	}
 }
 
+// The link back to the suite is the first item of the header on every page, and there is none without SUITE_URL.
+func TestSuiteLinkIsFirstInHeader(t *testing.T) {
+	header := func(c *client, path string) string {
+		t.Helper()
+		_, body := c.get(path)
+		_, body, _ = strings.Cut(body, `<header class="site">`)
+		body, _, ok := strings.Cut(body, "</header>")
+		if !ok {
+			t.Fatalf("%s has no header", path)
+		}
+		return body
+	}
+	e := newEnvWith(t, func(c *Config) { c.SuiteURL = "http://suite.example.test" })
+	for name, page := range map[string]string{"sign-in page": header(e.anonymous(), "/login"), "overview": header(e.login("admin@example.com"), "/")} {
+		first := strings.Index(page, "<a ")
+		link := `<a href="http://suite.example.test/" class="suite-link" aria-label="JSP-IT Business Suite">`
+		if i := strings.Index(page, link); i < 0 || i != first || i > strings.Index(page, `class="brand"`) || strings.Count(page, "suite-link") != 1 {
+			t.Errorf("%s: the link to the suite is not the first item: %s", name, page)
+		}
+		// The arrow is not read aloud, and narrow screens show the short text.
+		if !strings.Contains(page, `<span aria-hidden="true">← </span><span class="suite-long">JSP-IT Business Suite</span><span class="suite-short">Suite</span>`) {
+			t.Errorf("%s: the texts of the link: %s", name, page)
+		}
+	}
+	plain := newEnv(t)
+	page := header(plain.login("admin@example.com"), "/")
+	if strings.Contains(page, "suite-link") {
+		t.Error("a link to the suite without its address")
+	}
+	// Narrow screens have the menu behind a button.
+	if !strings.Contains(page, `aria-expanded="false" aria-controls="menu">`) || !strings.Contains(page, `<ul class="menu" id="menu">`) {
+		t.Errorf("the menu button: %s", page)
+	}
+	if strings.Contains(header(plain.anonymous(), "/login"), "menu-button") {
+		t.Error("a menu button without a menu")
+	}
+}
+
 func TestSuiteBarAnswer(t *testing.T) {
 	e, p, d := newBarEnv(t, false)
 	d.answerJSON(http.StatusOK, goodBar)

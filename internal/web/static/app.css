@@ -78,8 +78,58 @@ header.site a[aria-current="page"] {
   font-size: 0.8rem;
 }
 .suite-link {
+  display: inline-block;
   font-size: 0.9rem;
   white-space: nowrap;
+}
+.suite-short {
+  display: none;
+}
+@media (max-width: 640px) {
+  .suite-long {
+    display: none;
+  }
+  .suite-short {
+    display: inline;
+  }
+}
+
+/* When the menu does not fit in one row, a button opens it. Without scripts, and in browsers that do not know the
+   scripting feature, the menu is always in sight and wraps. */
+.menu-button {
+  display: none;
+}
+@media (max-width: 800px) {
+  header.site nav {
+    --pico-nav-element-spacing-vertical: 0.5rem;
+    align-items: flex-start;
+  }
+  header.site nav > ul:first-child {
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  /* The name gets a row of its own when little room is left beside the link and the bell. */
+  header.site .brand-item {
+    flex: 1 1 13rem;
+  }
+}
+@media (max-width: 800px) and (scripting: enabled) {
+  .menu-button {
+    display: inline-block;
+    width: auto;
+    margin: 0.35rem 0;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.95rem;
+  }
+  .menu-button[aria-expanded="false"] + .menu {
+    display: none;
+  }
+  header.site .menu {
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 0.5rem;
+  }
 }
 
 /* Suite bar: the bell next to the link back to the suite, and the administrators' messages under the top bar. */
@@ -322,6 +372,7 @@ header.site a.tag {
 }
 .stat-label {
   font-weight: 600;
+  overflow-wrap: break-word;
 }
 .legend {
   display: flex;
@@ -614,6 +665,9 @@ a.sso[role="button"] {
 }
 
 @media (max-width: 900px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .filters,
   .filters.three,
   .filters.with-check {
@@ -630,7 +684,10 @@ a.sso[role="button"] {
 
 @media (max-width: 640px) {
   .stats {
-    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  .stat {
+    padding: 0.8rem;
   }
   dl.details {
     grid-template-columns: 1fr;

@@ -10,6 +10,20 @@
     }
   });
 
+  // On narrow screens a button opens the menu, and Escape closes it.
+  var menuButton = document.querySelector(".menu-button");
+  if (menuButton) {
+    menuButton.addEventListener("click", function () {
+      menuButton.setAttribute("aria-expanded", String(menuButton.getAttribute("aria-expanded") !== "true"));
+    });
+    menuButton.parentNode.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
+        menuButton.setAttribute("aria-expanded", "false");
+        menuButton.focus();
+      }
+    });
+  }
+
   // Forms with data-confirm ask before they are sent (delete, anonymise, revoke).
   document.addEventListener("submit", function (event) {
     var form = event.target;
