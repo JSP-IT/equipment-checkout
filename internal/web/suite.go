@@ -106,18 +106,38 @@ type summaryResponse struct {
 	Items    []summaryItem `json:"items"`
 }
 
-// suiteSummary gives the suite dashboard's numbers: overdue loans, loans due today, items out and items
-// available now.
+// suiteSummary gives the suite dashboard's numbers: what is overdue (loans, inspections and calibrations), what is
+// due today, the items marked missing and the items available now.
 func (s *Server) suiteSummary(w http.ResponseWriter, r *http.Request) {
-	_, l, ok := s.suiteUser(w, r)
+	user, l, ok := s.suiteUser(w, r)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
-	counts, err := s.store.LoanCounts(ctx, s.today())
+	// The numbers count the open items of the agenda, so they agree with the dashboard's Today.
+	today := s.today()
+	open, err := s.agendaItems(ctx, user, l, domain.Date{}, today, s.cfg.Location)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	var overdue, dueToday int
+	overdueURL, dueTodayURL := "/loans?state="+string(domain.LoanOverdue), "/loans?state="+string(domain.LoanDueToday)
+	for _, it := range open {
+		// Only the overview lists loans and care dates on the same page.
+		loan := strings.HasPrefix(it.ID, "due:")
+		switch {
+		case !it.at.Before(dayStart(today, s.cfg.Location)):
+			dueToday++
+			if !loan {
+				dueTodayURL = "/"
+			}
+		case it.Tone == "danger":
+			overdue++
+			if !loan {
+				overdueURL = "/"
+			}
+		}
 	}
 	avail, err := s.store.AvailabilityCounts(ctx)
 	if err != nil {
@@ -137,12 +157,11 @@ func (s *Server) suiteSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	// The items out are on the register's own overview; the summary has room for four figures, and the missing
 	// items need someone to act.
-	overdue, dueToday := counts[domain.LoanOverdue], counts[domain.LoanDueToday]
 	writeJSON(w, http.StatusOK, summaryResponse{Contract: 1, App: suiteApp, Items: []summaryItem{
 		{ID: "overdue", Label: l.T("summary.overdue"), Value: overdue, Tone: tone(overdue, "danger"),
-			URL: s.suiteURL("/loans?state=" + string(domain.LoanOverdue))},
+			URL: s.suiteURL(overdueURL)},
 		{ID: "due_today", Label: l.T("summary.due_today"), Value: dueToday, Tone: tone(dueToday, "warning"),
-			URL: s.suiteURL("/loans?state=" + string(domain.LoanDueToday))},
+			URL: s.suiteURL(dueTodayURL)},
 		{ID: "missing", Label: l.T("summary.missing"), Value: missing, Tone: tone(missing, "danger"),
 			URL: s.suiteURL("/equipment?missing=1")},
 		{ID: "available", Label: l.T("summary.available"), Value: avail[domain.Available], Tone: tone(avail[domain.Available], "good"),
@@ -162,6 +181,7 @@ type feedItem struct {
 	Detail string `json:"detail,omitempty"`
 	Tone   string `json:"tone"`
 	URL    string `json:"url"`
+	Mine   bool   `json:"mine"` // the item is the person's own; the dashboard's "Only mine" shows these
 }
 
 type feedResponse struct {
@@ -181,7 +201,7 @@ const (
 // Importance of feed items, the most important first: when there are more than maxFeedItems, the least important
 // are left out.
 const (
-	feedOwnDue   = iota // a loan the person checked out is due
+	feedOwnDue   = iota // a loan of the person is due (see ownLoan)
 	feedDue             // another loan is due
 	feedActivity        // a checkout or a return was recorded
 )
@@ -216,6 +236,9 @@ func dayStart(day domain.Date, loc *time.Location) time.Time {
 // and the inspections, calibrations and warranty ends of the items that are not retired (ids inspection:<item>,
 // calibration:<item> and warranty:<item>). The feed and the agenda share them, so an item has the same ID in both.
 // The care dates are only here: they are not sent to Document Expiry Tracker, so the suite shows each date once.
+// The summary counts the same items: a loan that was not returned, or an inspection or calibration that was not done,
+// stays on its day when the day has passed (danger), and a warranty that has ended is simply over (neutral). An item
+// has no responsible person, so its care dates are nobody's own.
 func (s *Server) agendaItems(ctx context.Context, user store.User, l i18n.Localizer, first, last domain.Date, loc *time.Location) ([]rankedFeedItem, error) {
 	out, err := s.loanAgendaItems(ctx, user, l, first, last, loc)
 	if err != nil {
@@ -234,13 +257,26 @@ func (s *Server) agendaItems(ctx context.Context, user store.User, l i18n.Locali
 			if e.Location != "" {
 				detail = l.T("field.location") + ": " + e.Location
 			}
+			tone := s.dueTone(sd.Date)
+			if tone == "danger" && sd.Kind == domain.ServiceWarranty {
+				tone = "neutral"
+			}
 			start := dayStart(sd.Date, loc)
 			out = append(out, rankedFeedItem{rank: feedDue, at: start, feedItem: feedItem{ID: string(sd.Kind) + ":" + e.ID, Kind: "agenda",
 				Time: start.Format(time.RFC3339), AllDay: true, Title: clip(l.T("feed."+string(sd.Kind), e.AssetTag+" "+e.Name), maxFeedTitle),
-				Detail: clip(detail, maxFeedDetail), Tone: "warning", URL: s.suiteURL("/equipment/" + e.ID)}})
+				Detail: clip(detail, maxFeedDetail), Tone: tone, URL: s.suiteURL("/equipment/" + e.ID)}})
 		}
 	}
 	return out, nil
+}
+
+// dueTone is the tone of something open that is due on day: danger when the day has passed, else warning. Today is
+// the register's own, as in its lists.
+func (s *Server) dueTone(day domain.Date) string {
+	if day.Before(s.today()) {
+		return "danger"
+	}
+	return "warning"
 }
 
 // loanAgendaItems lists the open loans due on the days from first to last (inclusive).
@@ -252,18 +288,18 @@ func (s *Server) loanAgendaItems(ctx context.Context, user store.User, l i18n.Lo
 	out := make([]rankedFeedItem, 0, len(loans))
 	for _, ln := range loans {
 		rank := feedDue
-		if ln.CheckedOutByID == user.ID {
+		if ownLoan(user, ln) {
 			rank = feedOwnDue
 		}
 		start := dayStart(ln.DueDate, loc)
 		out = append(out, rankedFeedItem{rank: rank, at: start, feedItem: feedItem{ID: "due:" + ln.ID, Kind: "agenda",
 			Time: start.Format(time.RFC3339), AllDay: true, Title: clip(l.T("feed.due", ln.AssetTag+" "+ln.EquipmentName), maxFeedTitle),
-			Detail: clip(l.T("field.borrower")+": "+ln.BorrowerName, maxFeedDetail), Tone: "warning", URL: s.suiteURL("/loans/" + ln.ID)}})
+			Detail: clip(l.T("field.borrower")+": "+ln.BorrowerName, maxFeedDetail), Tone: s.dueTone(ln.DueDate), URL: s.suiteURL("/loans/" + ln.ID), Mine: ownLoan(user, ln)}})
 	}
 	return out, nil
 }
 
-// suiteFeed lists what is on the person's day: the loans and the care dates of items due on the day (warning)
+// suiteFeed lists what is on the person's day: the loans and the care dates of items due on the day (see agendaItems)
 // and the checkouts (neutral) and returns (good) recorded during the day up to now.
 func (s *Server) suiteFeed(w http.ResponseWriter, r *http.Request) {
 	user, l, ok := s.suiteUser(w, r)
@@ -303,21 +339,21 @@ func (s *Server) feedItems(ctx context.Context, user store.User, l i18n.Localize
 		if err != nil {
 			return nil, err
 		}
-		activity := func(id string, at time.Time, title, detail, tone, loanID string) {
+		activity := func(id string, at time.Time, title, detail, tone string, ln store.Loan) {
 			if at.After(now) {
 				return
 			}
 			out = append(out, rankedFeedItem{rank: feedActivity, at: at, feedItem: feedItem{ID: id, Kind: "activity",
 				Time: at.In(loc).Format(time.RFC3339), Title: clip(title, maxFeedTitle), Detail: clip(detail, maxFeedDetail),
-				Tone: tone, URL: s.suiteURL("/loans/" + loanID)}})
+				Tone: tone, URL: s.suiteURL("/loans/" + ln.ID), Mine: ownLoan(user, ln)}})
 		}
 		for _, ln := range checkouts {
 			detail := l.T("feed.checked_out_detail", ln.BorrowerName, l.Date(ln.DueDate))
-			activity("checkout:"+ln.ID, ln.CheckedOutAt, l.T("feed.checked_out", ln.AssetTag+" "+ln.EquipmentName), detail, "neutral", ln.ID)
+			activity("checkout:"+ln.ID, ln.CheckedOutAt, l.T("feed.checked_out", ln.AssetTag+" "+ln.EquipmentName), detail, "neutral", ln)
 		}
 		for _, ln := range returns {
 			detail := l.T("field.borrower") + ": " + ln.BorrowerName
-			activity("return:"+ln.ID, ln.ReturnedAt, l.T("feed.returned", ln.AssetTag+" "+ln.EquipmentName), detail, "good", ln.ID)
+			activity("return:"+ln.ID, ln.ReturnedAt, l.T("feed.returned", ln.AssetTag+" "+ln.EquipmentName), detail, "good", ln)
 		}
 	}
 	// Keep the most important items, then order them by time (the most important first at the same time).
@@ -347,8 +383,27 @@ const (
 	maxAgendaDays  = 92
 )
 
+// nearestItems keeps at most maxAgendaItems items: those that are over go first, then those farthest from today.
+func nearestItems(items []rankedFeedItem, today time.Time) []rankedFeedItem {
+	if len(items) <= maxAgendaItems {
+		return items
+	}
+	over := func(it rankedFeedItem) int {
+		if it.Tone == "neutral" {
+			return 1
+		}
+		return 0
+	}
+	slices.SortFunc(items, func(a, b rankedFeedItem) int {
+		return cmp.Or(cmp.Compare(over(a), over(b)), cmp.Compare(a.at.Sub(today).Abs(), b.at.Sub(today).Abs()), cmp.Compare(a.ID, b.ID))
+	})
+	return items[:maxAgendaItems]
+}
+
 // suiteAgenda lists the due dates of the open loans and the care dates of the items from from to to (inclusive),
-// sorted by time and ID. Nothing recurs.
+// sorted by time and ID. Nothing recurs. Everyone sees every loan and item, as in the register's own lists, so
+// scope=all has nothing to add and the parameter is not read. A missing item has no day of its own: it is a number of
+// the summary and, for administrators, a notification.
 func (s *Server) suiteAgenda(w http.ResponseWriter, r *http.Request) {
 	user, l, ok := s.suiteUser(w, r)
 	if !ok {
@@ -377,10 +432,8 @@ func (s *Server) suiteAgenda(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	out = nearestItems(out, dayStart(s.today(), loc))
 	slices.SortFunc(out, func(a, b rankedFeedItem) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.ID, b.ID)) })
-	if len(out) > maxAgendaItems {
-		out = out[:maxAgendaItems]
-	}
 	items := make([]feedItem, len(out))
 	for i, it := range out {
 		items[i] = it.feedItem

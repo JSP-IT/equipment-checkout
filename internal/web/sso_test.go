@@ -362,7 +362,7 @@ func TestSuiteSummary(t *testing.T) {
 			t.Errorf("item %s: tone %s with value 0", it.ID, it.Tone)
 		}
 	}
-	if byID["overdue"].Value == 0 || byID["overdue"].Tone != "danger" || byID["overdue"].Label != "Myöhässä olevat lainat" {
+	if byID["overdue"].Value == 0 || byID["overdue"].Tone != "danger" || byID["overdue"].Label != "Myöhässä olevat lainat ja tarkastukset" {
 		t.Errorf("overdue item: %+v", byID["overdue"])
 	}
 	// The demo data's inventory count marked the laser level missing.
@@ -370,7 +370,7 @@ func TestSuiteSummary(t *testing.T) {
 		t.Errorf("items: %+v", s.Items)
 	}
 	_, en := summaryRequest(e, p.Sign(t, admin), "en-GB,en;q=0.8")
-	if en.Items[0].Label != "Overdue loans" {
+	if en.Items[0].Label != "Overdue loans and checks" {
 		t.Errorf("English label: %q", en.Items[0].Label)
 	}
 

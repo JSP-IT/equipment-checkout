@@ -554,7 +554,7 @@ var en = map[string]string{
 	"tokens.add":              "Make a token",
 	"tokens.name_placeholder": "For example: booking app",
 
-	"summary.overdue":   "Overdue loans",
+	"summary.overdue":   "Overdue loans and checks",
 	"summary.due_today": "Due today",
 	"summary.available": "Available items",
 
@@ -1223,7 +1223,7 @@ var fi = map[string]string{
 	"tokens.add":              "Luo tunniste",
 	"tokens.name_placeholder": "Esimerkiksi: varaussovellus",
 
-	"summary.overdue":   "Myöhässä olevat lainat",
+	"summary.overdue":   "Myöhässä olevat lainat ja tarkastukset",
 	"summary.due_today": "Erääntyy tänään",
 	"summary.available": "Vapaana olevat välineet",
 

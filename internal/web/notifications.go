@@ -108,7 +108,8 @@ type timedNotification struct {
 	at time.Time
 }
 
-// ownLoan tells whether a loan is the person's: they recorded its checkout, or the borrower has their address.
+// ownLoan tells whether a loan is the person's: they recorded its checkout, or the borrower has their address. The
+// dashboard's bell and "Only mine" follow it.
 func ownLoan(user store.User, ln store.Loan) bool {
 	if ln.CheckedOutByID != 0 && ln.CheckedOutByID == user.ID {
 		return true

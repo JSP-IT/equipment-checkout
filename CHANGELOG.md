@@ -16,6 +16,15 @@ All notable changes to this project are documented in this file. The format is b
   the link.
 - The README tells in which operating modes the register works, and what it exchanges with each JSP-IT application, also
   how the items and counts move between the register and Stock Counter.
+- **Only mine** in the suite dashboard's Today shows the loans you recorded and those lent to you.
+
+### Changed
+
+- The overdue number on the suite dashboard now also counts inspections and calibrations whose day has passed, and the
+  number due today also counts the inspections, calibrations and warranty ends of the day. They were in the dashboard's
+  Today but not in the numbers.
+- The suite dashboard's Today marks late loans, inspections and calibrations as late, and no longer shows a warranty that
+  has ended as overdue.
 
 ## [0.5.5] - 2026-12-26
 

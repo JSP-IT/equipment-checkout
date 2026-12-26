@@ -487,18 +487,24 @@ Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL` (s
   already signed in there gets in without a click. It stays, with the sign-in button, when it has a message to
   show, such as a sign-in error or the notice after signing out.
 - **Signing out** also ends the session at the provider.
-- **Suite summary.** `GET /api/suite/summary` answers the suite dashboard with the numbers of overdue loans, loans
-  due today, items marked missing and items available, each linked to its list. It accepts only the provider's access tokens
-  whose audience includes the register's client, and answers 404 when single sign-on is off.
+- **Suite summary.** `GET /api/suite/summary` answers the suite dashboard with four numbers: what is
+  overdue (loans, and inspections and calibrations whose day has passed), what is due today (loans, inspections,
+  calibrations and warranty ends), items marked missing and items available. Each is linked to its list, or to the
+  overview when it counts more than loans. It accepts only the provider's access tokens whose audience includes the
+  register's client, and answers 404 when single sign-on is off.
 - **Suite feed.** `GET /api/suite/feed?date=YYYY-MM-DD&tz=Europe/Helsinki` gives the dashboard's "Today" list: the
   loans due on the day and the items' inspections, calibrations and warranty ends on the day (all-day items; the
-  person's own checkouts first when the list is full) and the checkouts and returns recorded during the day so far,
-  at most 50 items.
+  person's own loans first when the list is full) and the checkouts and returns recorded during the day so far,
+  at most 50 items. `mine` is `true` for a loan whose checkout the person recorded or whose borrower has their email
+  address; the dates of an item are nobody's own.
 - **Suite agenda.** `GET /api/suite/agenda?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=Europe/Helsinki` gives the due dates of
   the open loans and the inspection, calibration and warranty dates of the items that are not retired, for every day
   of the range (at most 92 days, at most 500 items), with the same `id`s as the feed: `due:<loan id>`,
   `inspection:<item id>`, `calibration:<item id>` and `warranty:<item id>`. These dates are only here: they are not
-  copied to Document Expiry Tracker, so the suite's calendar shows each date once.
+  copied to Document Expiry Tracker, so the suite's calendar shows each date once. A loan that has not been returned and
+  an inspection or calibration that has not been done stay on their day with the tone `danger`; these are the overdue
+  number of the summary. A warranty that has ended is `neutral`. Every role sees every loan and item, so `scope=all`
+  gives the same items. A missing item has no due date, so it is only in the summary and the notifications.
 - **Suite equipment.** For other apps of the suite, such as Handover Log: `GET /api/suite/equipment?q=&limit=` finds
   items that are not retired (an item whose asset tag is `q` first; `limit` 1–50, 20 by default), and
   `POST /api/suite/equipment/{id}/problems` reports a problem with one: `kind` `broken` or `missing`, an optional
