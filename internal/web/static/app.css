@@ -279,6 +279,18 @@ button.danger.outline {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+/* A wide table scrolls in its own box. The box also holds the table's visually hidden texts, which would otherwise
+   stay outside the box and widen the page. */
+.overflow-auto {
+  position: relative;
+}
+/* A fieldset is by default at least as wide as its longest text. */
+fieldset {
+  min-width: 0;
+}
+nav[aria-label="breadcrumb"] ul {
+  flex-wrap: wrap;
+}
 code.secret {
   display: block;
   padding: 0.75rem;
@@ -438,6 +450,14 @@ header.site a.tag {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+}
+.check input {
+  flex-shrink: 0;
+}
+.check code {
+  overflow-wrap: anywhere;
+}
+.filters .check {
   white-space: nowrap;
 }
 .list-meta {
@@ -671,14 +691,17 @@ a.sso[role="button"] {
   .filters,
   .filters.three,
   .filters.with-check {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .filters .check {
+    white-space: normal;
   }
   .filters input[type="search"] {
     grid-column: 1 / -1;
   }
   .grid-2,
   .grid-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
