@@ -66,7 +66,7 @@ var items = []item{
 	{"DEMO-LT-03", "Laptop 13\" (macOS)", "Kannettava 13\" (macOS)", 0, "SN-C02F-7731", "IT cupboard", "IT-kaappi", domain.ConditionFair, domain.StatusActive, "Small dent on the lid.", "Kannessa pieni kolhu.", 610},
 	{"DEMO-TB-01", "Tablet 10\"", "Tabletti 10\"", 0, "SN-DMPX-2204", "IT cupboard", "IT-kaappi", domain.ConditionNew, domain.StatusActive, "", "", 30},
 	{"DEMO-TB-02", "Tablet 10\"", "Tabletti 10\"", 0, "SN-DMPX-2205", "IT cupboard", "IT-kaappi", domain.ConditionGood, domain.StatusMaintenance, "Screen replacement ordered.", "Näytön vaihto tilattu.", 300},
-	{"DEMO-AV-01", "Projector, full HD", "Projektori, full HD", 1, "SN-PJ-55021", "Meeting room B", "Neuvotteluhuone B", domain.ConditionGood, domain.StatusActive, "", "", 700},
+	{"DEMO-AV-01", "Projector, full HD", "Projektori, full HD", 1, "SN-PJ-55021", "Meeting room Saimaa", "Neuvotteluhuone Saimaa", domain.ConditionGood, domain.StatusActive, "", "", 700},
 	{"DEMO-AV-02", "Mirrorless camera with 18–55 mm lens", "Järjestelmäkamera ja 18–55 mm objektiivi", 1, "SN-CAM-88410", "Media room", "Mediahuone", domain.ConditionGood, domain.StatusActive, "Two batteries and a charger in the bag.", "Laukussa kaksi akkua ja laturi.", 380},
 	{"DEMO-AV-03", "Wireless microphone set", "Langaton mikrofonisarja", 1, "", "Media room", "Mediahuone", domain.ConditionGood, domain.StatusActive, "", "", 250},
 	{"DEMO-AV-04", "Portable speaker", "Kannettava kaiutin", 1, "", "Media room", "Mediahuone", domain.ConditionPoor, domain.StatusActive, "Battery lasts about an hour.", "Akku kestää noin tunnin.", 900},
@@ -90,13 +90,13 @@ type borrower struct {
 }
 
 var borrowers = []borrower{
-	{"Aino Laine", "M-1042", "Sales", "Myynti", "aino.laine@demo.invalid"},
-	{"Eero Salonen", "M-1077", "Sales", "Myynti", ""},
-	{"Helmi Koskinen", "M-1103", "Marketing", "Markkinointi", "helmi.koskinen@demo.invalid"},
-	{"Oskari Heikkinen", "M-1120", "Maintenance", "Kiinteistöhuolto", "oskari.heikkinen@demo.invalid"},
+	{"Noora Salminen", "M-1042", "Customer service", "Asiakaspalvelu", "noora.salminen@demo.invalid"},
+	{"Jari Salonen", "M-1077", "Warehouse", "Varasto", ""},
+	{"Anna Mäkinen", "M-1103", "Customer service", "Asiakaspalvelu", "anna.makinen@demo.invalid"},
+	{"Oskari Heikkinen", "M-1120", "Installations", "Asennus", "oskari.heikkinen@demo.invalid"},
 	{"Sofia Järvinen", "Y-0207", "Youth club", "Nuorisokerho", ""},
 	{"Leo Mattila", "Y-0219", "Youth club", "Nuorisokerho", "leo.mattila@demo.invalid"},
-	{"Venla Lehtonen", "M-1131", "Management", "Johto", "venla.lehtonen@demo.invalid"},
+	{"Laura Hämäläinen", "M-1131", "Office", "Toimisto", "laura.hamalainen@demo.invalid"},
 }
 
 var staff = []store.User{
