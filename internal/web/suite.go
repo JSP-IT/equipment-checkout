@@ -21,7 +21,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
-// The JSP-IT Business Suite endpoints (integration contract 1). They answer only with single sign-on on, to a
+// The Business Suite endpoints (integration contract 1). They answer only with single sign-on on, to a
 // bearer access token of a person who has a role in the register.
 
 // suiteApp is the register's ID in the suite's answers.

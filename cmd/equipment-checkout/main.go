@@ -235,7 +235,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	c.WebhooksAllowPrivate = boolean("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", false)
 	c.SecretsKeyFile = get("WEBHOOK_SECRETS_KEY_FILE", filepath.Join(filepath.Dir(c.DatabasePath), "webhook-secrets.key"))
 
-	// Single sign-on (JSP-IT Business Suite integration contract 1).
+	// Single sign-on (Business Suite integration contract 1).
 	c.SSO.Issuer = strings.TrimRight(get("OIDC_ISSUER", ""), "/")
 	c.SSO.ClientID = get("OIDC_CLIENT_ID", "equipment-checkout")
 	c.SSOName = get("OIDC_PROVIDER_NAME", "")

@@ -84,7 +84,7 @@
     }
   });
 
-  // The suite bar of JSP-IT Business Suite: the bell with the number of unread notifications and the
+  // The suite bar of Business Suite: the bell with the number of unread notifications and the
   // administrators' messages. The register's server asks the dashboard; on any error nothing is shown.
   var suiteBar = {
     item: null,

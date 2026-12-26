@@ -16,7 +16,7 @@ type authInfo struct {
 	SSO          bool   // single sign-on is configured
 	LocalLogin   bool   // password sign-in is available
 	ProviderName string // name on the single sign-on button, or ""
-	SuiteURL     string // link back to JSP-IT Business Suite, or ""
+	SuiteURL     string // link back to Business Suite, or ""
 	SuiteBar     bool   // the suite bar (bell and messages) may load: single sign-on and SuiteURL are set
 	Isolated     bool   // isolated mode: no connections to other servers
 }

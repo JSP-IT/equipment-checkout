@@ -1,5 +1,5 @@
 // Package web serves the register's pages: server-rendered HTML with htmx for partial updates (every page also
-// works without JavaScript), the versioned API under /api/v1 and the JSP-IT Business Suite endpoints.
+// works without JavaScript), the versioned API under /api/v1 and the Business Suite endpoints.
 package web
 
 import (
@@ -55,7 +55,7 @@ type Config struct {
 	NoLocalLogin bool
 	// SSOProviderName is shown on the single sign-on button; empty gives a generic text.
 	SSOProviderName string
-	// SuiteURL is the JSP-IT Business Suite dashboard, linked from the header; empty hides the link.
+	// SuiteURL is the Business Suite dashboard, linked from the header; empty hides the link.
 	SuiteURL string
 	// SuiteInternalURL is the dashboard's address for calls from the server (the suite bar); empty: SuiteURL.
 	SuiteInternalURL string

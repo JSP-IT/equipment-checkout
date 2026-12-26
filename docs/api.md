@@ -9,9 +9,9 @@ record inventory counts, and hear about changes. Neither is needed to use the re
 - The events are [CloudEvents 1.0](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md) JSON documents
   delivered as [Standard Webhooks](https://www.standardwebhooks.com/). Their JSON schemas are in
   [docs/events](events/).
-- The JSP-IT Business Suite endpoints (`/api/suite/...`) are a separate contract for the suite's dashboard and its
+- The Business Suite endpoints (`/api/suite/...`) are a separate contract for the suite's dashboard and its
   other apps, such as the equipment endpoints that Handover Log uses to report a broken or missing item; see the
-  [README](../README.md#single-sign-on-and-jsp-it-business-suite).
+  [README](../README.md#single-sign-on-and-business-suite).
 
 The API and the events follow the
 [JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md)
@@ -61,7 +61,7 @@ A token without the needed access gets `403 forbidden`. The API is not affected 
 
 ## Conventions
 
-- **Stable IDs.** Every record has a UUID (`3fa2…`) that never changes, also across a move to another JSP-IT Business
+- **Stable IDs.** Every record has a UUID (`3fa2…`) that never changes, also across a move to another Business
   Suite installation. The asset tag on the label is unique too, and can be changed.
 - **References to other systems.** Equipment and loans have an `externalRef` (up to 200 characters): put your
   inventory ID on the item, or your booking ID on the loan, and filter by it (`?externalRef=`).
@@ -268,7 +268,7 @@ description and the event types it wants (all by default). The signing secret (`
 replaced later, and an endpoint can be turned off or deleted. *Send a test event* sends a `webhook.test` event to
 that endpoint only.
 
-**Isolated mode.** With `ISOLATED_MODE=true` (from the next release) no events are recorded or sent, and changes made
+**Isolated mode.** With `ISOLATED_MODE=true` no events are recorded or sent, and changes made
 during the mode send none afterwards either. Deliveries that were waiting already continue when the mode is turned off.
 The API works as usual with API tokens. See [Isolated mode](../README.md#isolated-mode).
 

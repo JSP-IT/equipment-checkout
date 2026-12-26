@@ -1,4 +1,4 @@
-// Package sso signs people in through an OpenID Connect provider, such as the Keycloak of JSP-IT Business Suite,
+// Package sso signs people in through an OpenID Connect provider, such as the Keycloak of Business Suite,
 // and checks the provider's access tokens for the suite's summary endpoint.
 package sso
 

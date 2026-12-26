@@ -25,7 +25,7 @@ func newSSOEnv(t *testing.T, localLogin bool) (*env, *ssotest.Provider) {
 		c.SSO = sso.New(sso.Config{Issuer: p.URL, ClientID: clientID, ClientSecret: "secret",
 			RedirectURL: c.BaseURL + "/auth/oidc/callback"}, outbound.New(false))
 		c.NoLocalLogin = !localLogin
-		c.SSOProviderName = "JSP-IT Business Suite"
+		c.SSOProviderName = "Business Suite"
 		c.SuiteURL = "http://suite.example.test"
 	})
 	return e, p
@@ -154,7 +154,7 @@ func TestSSOOnlyTurnsOffPasswords(t *testing.T) {
 	c := e.anonymous()
 	c.get("/login") // goes straight to single sign-on; the second visit within a minute shows the page
 	_, body := c.get("/login")
-	if strings.Contains(body, `name="password"`) || !strings.Contains(body, "Sign in with JSP-IT Business Suite") {
+	if strings.Contains(body, `name="password"`) || !strings.Contains(body, "Sign in with Business Suite") {
 		t.Error("the sign-in page should only offer single sign-on")
 	}
 	if resp := c.post("/login", url.Values{"email": {"admin@example.com"}, "password": {testPassword}}); resp.StatusCode != http.StatusNotFound {
@@ -224,7 +224,7 @@ func ssoStart(t *testing.T, resp *http.Response) string {
 
 func TestSSOOnlyGoesStraightToSignIn(t *testing.T) {
 	e, p := newSSOEnv(t, false)
-	button := "Sign in with JSP-IT Business Suite"
+	button := "Sign in with Business Suite"
 
 	// The sign-in page goes to single sign-on and sets the loop guard.
 	c := e.anonymous()

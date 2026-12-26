@@ -7,7 +7,7 @@
 ![htmx](https://img.shields.io/badge/htmx-2-3d72d7)
 ![SQLite](https://img.shields.io/badge/SQLite-embedded-003b57)
 
-> **Part of [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite)**: JSP-IT business apps as one self-hosted suite, with single sign-on, a shared dashboard and one Docker Compose setup. Equipment Checkout also works on its own, as described below.
+> **Part of [Business Suite](https://github.com/JSP-IT/jsp-business-suite)**: JSP-IT business apps as one self-hosted suite, with single sign-on, a shared dashboard and one Docker Compose setup. Equipment Checkout also works on its own, as described below.
 
 A self-hosted register for **lending equipment free of charge** in small businesses, schools and associations:
 laptops and tablets, cameras and projectors, tools, event gear and sports equipment. It records **who has what and
@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention, the items marked missing and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.5.5** (example data). Version 0.5.2 fixed the suite's example data and the order of the latest checkouts and returns. Version 0.5.0 takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
+> **Status: v0.6.0.** One language and one sign-out with the suite, and an isolated mode for closed networks. Version 0.5.2 fixed the suite's example data and the order of the latest checkouts and returns. Version 0.5.0 takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [Business Suite](#single-sign-on-and-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -41,7 +41,7 @@ telemetry; email reminders use your own SMTP server.
 - [CSV import and export](#csv-import-and-export)
 - [API and webhooks](#api-and-webhooks)
 - [Interoperability](#interoperability)
-- [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
+- [Single sign-on and Business Suite](#single-sign-on-and-business-suite)
 - [Email (SMTP)](#email-smtp)
 - [Configuration](#configuration)
 - [Backup and restore](#backup-and-restore)
@@ -70,7 +70,7 @@ telemetry; email reminders use your own SMTP server.
   come within 30 days, and the item's page marks them overdue or coming up.
 - **Problem reports**: anyone who lends can report an item broken or missing on its page, with a note, and take it
   out of use (maintenance) with the report; an administrator marks the report resolved and puts the item back in
-  use. With JSP-IT Business Suite, Handover Log can send the report from a handover, with a link back to it.
+  use. With Business Suite, Handover Log can send the report from a handover, with a link back to it.
 - **Inventory counts**: count the items with Stock Counter by scanning their QR labels, offline, and send the result
   back. An item that was not found is **marked missing**, with a badge, a filter and a place on the overview, until
   it is found, returned or checked out. See [Inventory counts with Stock Counter](#inventory-counts-with-stock-counter).
@@ -129,7 +129,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.5.5`, or `0.5` for the latest 0.5 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.6.0`, or `0.6` for the latest 0.6 release).
 
 ### Demo data
 
@@ -138,7 +138,7 @@ borrowers and loans in every state: overdue, due today, due soon, out and return
 calibration and warranty dates, and two problem reports from Handover Log, one open and one resolved. Demo data is
 added only when there is none, it is marked in the database, and it never causes reminder emails or webhook events.
 The demo staff (`maija.virtanen@demo.invalid`, `juha.nieminen@demo.invalid`) are inactive and cannot sign in. In
-[JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite) an administrator adds and removes example data
+[Business Suite](#single-sign-on-and-business-suite) an administrator adds and removes example data
 from the suite instead.
 
 ```bash
@@ -187,7 +187,7 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=local-dev-password DEMO_DATA=true g
 
 ## Operating Modes and Deployment Options
 
-Equipment Checkout works completely on its own, without JSP-IT Business Suite or any other app. The default mode is a
+Equipment Checkout works completely on its own, without Business Suite or any other app. The default mode is a
 **standalone server with the register's own user accounts**: email, webhooks, single sign-on and the suite are off until
 you set them.
 
@@ -197,7 +197,7 @@ you set them.
 | Server | Supported | One server and one database; people use it with a browser at the same time, and other systems through its [API](#api-and-webhooks). |
 | Local | Not supported | The data is never kept in the browser. You can still run the server on your own computer: the binary answers only on that computer unless you set `HOST`. |
 | Offline | Not supported | Lending needs a connection to the register's server; the server itself needs no internet. Stock Counter can count the items on a phone without a connection and send the result later. |
-| Isolated | Supported **from the next release** | `ISOLATED_MODE=true`: the server makes no connections to other servers. See [Isolated mode](#isolated-mode). |
+| Isolated | Supported | `ISOLATED_MODE=true`: the server makes no connections to other servers. See [Isolated mode](#isolated-mode). |
 | Headless | Not supported | The [commands](#commands) are for maintenance; other programs use the API of the running server. |
 | Suite-integrated | Supported | Optional: single sign-on, the dashboard, calendars, notifications and problem reports from handovers. See [Integrations](#integrations-with-other-jsp-it-applications). |
 
@@ -234,7 +234,7 @@ you set them.
 
 ### Isolated mode
 
-*From the next release.* `ISOLATED_MODE=true` stops every connection from the register to other servers, whatever the
+`ISOLATED_MODE=true` stops every connection from the register to other servers, whatever the
 other settings say:
 
 - **Off:** reminder emails, webhooks, single sign-on, and the suite's bell and messages. The addresses under `/api/suite/`
@@ -258,7 +258,7 @@ a connection to the server. What the modes mean in every JSP-IT app is told in
 ## Integrations with other JSP-IT applications
 
 Every integration is optional, and the register does all its own work without them. Stock Counter can work with the
-register alone; the others need [single sign-on](#single-sign-on-and-jsp-it-business-suite), which JSP-IT Business Suite
+register alone; the others need [single sign-on](#single-sign-on-and-business-suite), which Business Suite
 sets up for you.
 
 | Application | Integration | Data exchanged | Requirements |
@@ -267,7 +267,7 @@ sets up for you.
 | [Handover Log](https://github.com/JSP-IT/handover-log) | An item is reported broken or missing from a handover | **Out:** items found by name or tag. **In:** the report, its note and a link to the handover | `SUITE_EQUIPMENT_URL` in Handover Log; the role `user` or `admin` here |
 | [Business Calendar](https://github.com/JSP-IT/business-calendar) | Due dates in the shared calendar | **Out:** the due dates of loans and the inspection, calibration and warranty dates | `SUITE_AGENDA_URLS` in Business Calendar |
 | [Meeting Minutes](https://github.com/JSP-IT/meeting-minutes) | Coming dates as topics of a meeting | **Out:** the same dates | `SUITE_AGENDA_URLS` in Meeting Minutes |
-| [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite) | Dashboard, notifications, example data and moving to another installation | **Out:** numbers, the day's events, notifications and, for an administrator, an export file. **In:** the number of unread notifications, the administrators' messages and an import file. **Both ways:** the person's language | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL`; `SUITE_URL` for the bell |
+| [Business Suite](https://github.com/JSP-IT/jsp-business-suite) | Dashboard, notifications, example data and moving to another installation | **Out:** numbers, the day's events, notifications and, for an administrator, an export file. **In:** the number of unread notifications, the administrators' messages and an import file. **Both ways:** the person's language | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `BASE_URL`; `SUITE_URL` for the bell |
 
 Practical examples:
 
@@ -279,7 +279,7 @@ Practical examples:
   and the weekly meeting sees which loans are due.
 
 **Setting up.** The suite sets the addresses and the sign-in for its own apps. If you connect the apps yourself, see
-[Single sign-on](#single-sign-on-and-jsp-it-business-suite) and [Configuration](#configuration). Systems other than
+[Single sign-on](#single-sign-on-and-business-suite) and [Configuration](#configuration). Systems other than
 JSP-IT apps use the [API and webhooks](#api-and-webhooks).
 
 **Sign-in and roles.** A suite app always asks with the signed-in person's own right, so it can do only what the same
@@ -319,7 +319,7 @@ lists the missing items, the register's summary on the suite dashboard counts th
 notification in the suite's bell. The mark goes away by itself when the item is found in a later count, returned or
 checked out, or when an administrator resolves the report on the item's page.
 
-**Signing in.** With JSP-IT Business Suite, Stock Counter signs the person in through the suite (OpenID Connect with
+**Signing in.** With Business Suite, Stock Counter signs the person in through the suite (OpenID Connect with
 PKCE in the phone's browser) and sends the person's own access token. The suite's client `stock-counter` puts the
 register's client in the token's audience and the person's roles in the register in the token, so the register
 checks it exactly like its own tokens: recording a count needs the `user` or `admin` role. Without single sign-on,
@@ -458,11 +458,11 @@ standard's [ruleset](api/vacuum-ruleset.yaml); `TestOpenAPIExamplesMatchTheirSch
 keeps it in step with the routes. The events are listed in [docs/api.md](docs/api.md#webhook-events). Finnish
 and English stay complete: `internal/i18n` tests compare the keys of both languages.
 
-## Single sign-on and JSP-IT Business Suite
+## Single sign-on and Business Suite
 
 The register can sign people in through an OpenID Connect provider such as Keycloak, Microsoft Entra ID or any
 other standard provider, and it implements the [integration contract](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md)
-of [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite): one sign-in for the suite's apps, the
+of [Business Suite](https://github.com/JSP-IT/jsp-business-suite): one sign-in for the suite's apps, the
 register's numbers and the day's due dates, checkouts and returns on the suite dashboard, the due dates and the
 inspection, calibration and warranty dates in the suite's calendars, and problem reports from Handover Log. Without
 these settings it uses its own accounts.
@@ -614,13 +614,13 @@ All settings are environment variables. A secret can also be read from a file wi
 | `WEBHOOK_SECRETS_KEY_FILE` | `webhook-secrets.key` next to the database | The key that encrypts the webhook signing secrets, made at the first start (32 random bytes, base64, readable only by the register). Back it up with the database. |
 | `DEMO_DATA` | `false` | Add the demo data when there is none. Never in production. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
-| `ISOLATED_MODE` | `false` | From the next release. `true` stops every connection to other servers and wins over the email, webhook, single sign-on and suite settings; a value that is not clear stops the start. See [Isolated mode](#isolated-mode). |
-| `OIDC_ISSUER` | – | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on; needs `BASE_URL`. See [Single sign-on](#single-sign-on-and-jsp-it-business-suite). |
+| `ISOLATED_MODE` | `false` | `true` stops every connection to other servers and wins over the email, webhook, single sign-on and suite settings; a value that is not clear stops the start. See [Isolated mode](#isolated-mode). |
+| `OIDC_ISSUER` | – | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on; needs `BASE_URL`. See [Single sign-on](#single-sign-on-and-business-suite). |
 | `OIDC_CLIENT_ID` | `equipment-checkout` | The register's client id at the provider. |
 | `OIDC_CLIENT_SECRET` | – | The client secret (or `OIDC_CLIENT_SECRET_FILE`). |
 | `OIDC_PROVIDER_NAME` | – | Name on the sign-in button, for example `Business Suite`. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in and user and password management when single sign-on is on. Ignored in isolated mode. |
-| `SUITE_URL` | – | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on also the suite's bell and messages. |
+| `SUITE_URL` | – | Address of the Business Suite dashboard, linked from the header. With single sign-on also the suite's bell and messages. |
 | `SUITE_INTERNAL_URL` | `SUITE_URL` | The dashboard's address for the register's own calls (the bell and messages), for example `http://portal:8080` in the suite's Compose network. |
 
 The organization name, the default loan period and the reminder settings are set in the app under *Settings*.
@@ -684,7 +684,7 @@ The register stores the users' names and email addresses, the borrowers' names a
 add (reference, group, email address, notes), and the loans, all in your own database. Logs contain no names, email
 addresses or record contents. The API and the webhook events never show borrowers' email addresses or notes, and
 events name the borrower only by ID. Nothing is sent anywhere except the reminder emails, the webhook events to the
-endpoints an administrator sets up, and, in JSP-IT Business Suite, the export that an administrator starts and the
+endpoints an administrator sets up, and, in Business Suite, the export that an administrator starts and the
 person's own access token, with which the register asks the suite's dashboard for the person's bell and messages. In
 [isolated mode](#isolated-mode) the server sends nothing at all.
 

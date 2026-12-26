@@ -16,7 +16,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
-// The equipment endpoints of the JSP-IT Business Suite contract: other apps of the suite find items
+// The equipment endpoints of the Business Suite contract: other apps of the suite find items
 // (GET /api/suite/equipment) and report a problem with one (POST /api/suite/equipment/{id}/problems), such as a
 // broken or missing item noted in a handover of Handover Log. They take only a person's single sign-on access
 // token, apply the person's role, and answer errors as the JSP-IT interoperability standard 1.0.0 says. Reports

@@ -14,7 +14,7 @@ import (
 	"github.com/JSP-IT/equipment-checkout/internal/store"
 )
 
-// --- notifications for the JSP-IT Business Suite dashboard's bell (integration contract 1) ---
+// --- notifications for the Business Suite dashboard's bell (integration contract 1) ---
 
 type notificationKind struct {
 	ID    string `json:"id"`
