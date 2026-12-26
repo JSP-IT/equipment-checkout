@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- The example data that JSP-IT Business Suite adds is now that of the example company the suite's apps share: the
+  borrowers are its employees, and the projector is in one of its meeting rooms.
+
 ## [0.5.4] - 2026-12-25
 
 ### Security
