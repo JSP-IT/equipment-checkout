@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-26
+
 ### Changed
 
 - The example data that JSP-IT Business Suite adds is now that of the example company the suite's apps share: the
@@ -250,7 +252,8 @@ associations. Finnish (Lainausrekisteri) and English.
 - One static binary or a distroless Docker image with an embedded SQLite database, migrations on start, a health
   check and an online `backup` command.
 
-[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/JSP-IT/equipment-checkout/compare/v0.5.1...v0.5.2

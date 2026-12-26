@@ -21,7 +21,7 @@ telemetry; email reminders use your own SMTP server.
 
 ![Overview: available, out, overdue and due today, the loans that need attention, the items marked missing and the latest checkouts and returns](docs/screenshots/dashboard.png)
 
-> **Status: v0.5.4** (security fix). Version 0.5.2 fixed the suite's example data and the order of the latest checkouts and returns. Version 0.5.0 takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
+> **Status: v0.5.5** (example data). Version 0.5.2 fixed the suite's example data and the order of the latest checkouts and returns. Version 0.5.0 takes [inventory counts](#inventory-counts-with-stock-counter): Stock Counter counts the items by their QR labels and sends the result back, and the items not found are marked missing until they turn up. Version 0.4 sent the register's notifications to the bell of [JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite), and version 0.3 added inspection, calibration and warranty dates and problem reports. See the [changelog](CHANGELOG.md).
 
 > **Free lending, not rental or asset accounting.** Equipment Checkout tracks loans of shared equipment. It has no
 > rental fees, prices, invoices or payments, and it does not keep book values, depreciation or purchase records:
@@ -128,7 +128,7 @@ The database is in the `checkout-data` volume (`/data/checkout.db` in the contai
 user, has no shell and reports its health to Docker. Database migrations run automatically on start.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.5.4`, or `0.5` for the latest 0.5 release).
+`ghcr.io/jsp-it/equipment-checkout:<version>` (for example `0.5.5`, or `0.5` for the latest 0.5 release).
 
 ### Demo data
 
