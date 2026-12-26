@@ -163,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/suite/demo", s.suiteDemo)
 	mux.HandleFunc("POST /api/suite/demo", s.suiteDemo)
 	mux.HandleFunc("DELETE /api/suite/demo", s.suiteDemo)
+	mux.HandleFunc("PUT /api/suite/demo/links", s.suiteDemoLinks)
 	mux.HandleFunc("GET /api/suite/export", s.suiteExport)
 	mux.HandleFunc("GET /api/suite/import", s.suiteImportStatus)
 	mux.HandleFunc("POST /api/suite/import", s.suiteImportPost)
@@ -308,8 +309,8 @@ func sessionOf(r *http.Request) (store.Session, bool) {
 // the suite's demo data and import endpoints. Another site cannot make a browser use them with the person's
 // rights, so the CSRF check does not apply to them.
 func bearerOnly(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/import" ||
-		strings.HasPrefix(path, "/api/suite/equipment/")
+	return strings.HasPrefix(path, "/api/v1/") || path == "/api/suite/demo" || path == "/api/suite/demo/links" ||
+		path == "/api/suite/import" || strings.HasPrefix(path, "/api/suite/equipment/")
 }
 
 // checkCSRF rejects state-changing requests without the session's CSRF token (form field or htmx header) or

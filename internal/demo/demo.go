@@ -226,6 +226,9 @@ func Data(lang string, now time.Time, loc *time.Location) store.DemoData {
 			ReportedAt: at(p.daysAgo, 21, 40)}
 		if p.fromHandover {
 			dp.SourceApp, dp.SourceTitle = "handover-log", pick("Evening shift handover", "Iltavuoron vaihto")
+			if p.resolvedAgo < 0 { // the handover that Handover Log's example data has as well
+				dp.LinkKey = "handover-evening"
+			}
 		}
 		if p.resolvedAgo >= 0 {
 			dp.ResolvedAt = at(p.resolvedAgo, 9, 30)

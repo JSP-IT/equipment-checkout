@@ -21,7 +21,7 @@ func TestIsolatedModeHasNoSuite(t *testing.T) {
 	e := newIsolatedEnv(t)
 	c := e.anonymous()
 	for _, call := range []string{"GET /auth/oidc/login", "GET /auth/oidc/callback", "GET /api/suite/summary", "GET /api/suite/feed",
-		"GET /api/suite/agenda", "GET /api/suite/demo", "POST /api/suite/demo", "DELETE /api/suite/demo", "GET /api/suite/export",
+		"GET /api/suite/agenda", "GET /api/suite/demo", "POST /api/suite/demo", "DELETE /api/suite/demo", "PUT /api/suite/demo/links", "GET /api/suite/export",
 		"GET /api/suite/import", "POST /api/suite/import", "GET /api/suite/notifications",
 		"GET /api/suite/equipment", "POST /api/suite/equipment/item-1/problems"} {
 		method, path, _ := strings.Cut(call, " ")
