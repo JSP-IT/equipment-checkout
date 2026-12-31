@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- A record from the coming Customer Management, Project Management or Invoicing tells the app by its name in the
+  language of the page.
+
 ## [0.6.0] - 2026-12-26
 
 ### Security

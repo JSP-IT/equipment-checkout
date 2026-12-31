@@ -8,10 +8,10 @@ import (
 // Every app is called by its name in the page's language, no text mixes the names of the two languages, and no name in the
 // user interface begins with JSP-: the suite is "Business Suite" there.
 func TestAppNames(t *testing.T) {
-	ids := strings.Fields(`business-calendar business-checklists cashflow-planner contract-reminder csv-excel-toolbox
-		document-expiry-tracker employee-onboarding equipment-checkout expense-calculator handover-log meeting-minutes
-		mileage-tracker office-booking price-list-builder quotation-calculator staff-manager stock-counter timesheet`)
-	if len(ids) != 18 || len(appNames) != len(ids) {
+	ids := strings.Fields(`business-calendar business-checklists cashflow-planner contract-reminder csv-excel-toolbox customer-management
+		document-expiry-tracker employee-onboarding equipment-checkout expense-calculator handover-log invoicing meeting-minutes
+		mileage-tracker office-booking price-list-builder project-management quotation-calculator staff-manager stock-counter timesheet`)
+	if len(ids) != 21 || len(appNames) != len(ids) {
 		t.Errorf("%d names, want %d", len(appNames), len(ids))
 	}
 	english, finnish := For("en"), For("fi")
